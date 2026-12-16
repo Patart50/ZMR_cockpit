@@ -1,0 +1,26 @@
+[project]
+name = "zmr-cockpit"
+version = "1.0.0"
+description = "Cockpit local de minage Zecnero (ZMR) sur processeur : pool officielle, sans nœud"
+readme = "README.md"
+license = "AGPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = []  # bibliothèque standard uniquement
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101"]  # assert dans les tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]  # mots de passe stratum fictifs
