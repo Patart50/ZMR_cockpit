@@ -25,9 +25,18 @@ def test_start_sample_stop(cockpit, fake_miner):
             break
         time.sleep(0.1)
     assert live and live["hr60s"] == 1801.2 and live["hugepages_pct"] == 100 and live["algo"] == "rx/zecnero2"
-    assert cockpit.history.series("1h")["hr"] == [1801.2]
+    cockpit.state()                              # charge les statistiques de la pool (cache)
+    cockpit.sample(now=time.time() + 5)          # 5 s de minage comptées
+    pts = cockpit.history.series("1h", cockpit.config)["points"]
+    assert pts and pts[-1]["hs"] == 1820.5 and pts[-1]["temp"] == 62.0 and pts[-1]["coins"] > 0
     s = cockpit.state()
     assert s["miner"]["running"] and s["economics"]["zmr_day"]
+    assert s["system"]["cpu"] == 80.0 and s["system"]["watts"] == 52.0 and s["system"]["max_watts"] == 65.0
+    assert s["gains"]["today"]["hours"] > 0 and s["gains"]["hashrate"]["peak_24h"] == 1820.5
+    assert cockpit.pause_miner()[0] == 200
+    cockpit.sample(now=time.time() + 10)
+    assert cockpit.live["paused"] is True
+    assert cockpit.pause_miner(resume=True)[0] == 200
     assert "use pool stratum.zecnero.org:3334" in "\n".join(cockpit.log()["lines"])
     assert cockpit.stop_miner()[1]["message"] == "Mineur arrêté."
     assert not cockpit.miner.running()

@@ -21,9 +21,11 @@ def test_defaults_use_official_tls_pool():
 
 def test_full_validation():
     cfg = zc.validate_config({"address": ADDR, "worker": "salon-pc", "threads": 4, "priority": 2,
-                              "kwh_price": "0,2016", "watts": "28", "price_eur": "0.35"})
+                              "kwh_price": "0,2016", "tdp_watts": "28", "fixed_watts": 15,
+                              "price_eur": "0.35"})
     assert cfg["address"] == ADDR and cfg["worker"] == "salon-pc"
-    assert cfg["kwh_price"] == "0.2016" and cfg["watts"] == 28 and cfg["price_eur"] == "0.35"
+    assert cfg["kwh_price"] == "0.2016" and cfg["price_eur"] == "0.35"
+    assert cfg["tdp_watts"] == 28 and cfg["fixed_watts"] == 15
 
 
 @pytest.mark.parametrize("data,needle", [
@@ -31,7 +33,8 @@ def test_full_validation():
     ({"threads": -1}, "Threads"),
     ({"priority": 9}, "Priorité"),
     ({"kwh_price": "abc"}, "kWh"),
-    ({"watts": 99999}, "5000"),
+    ({"tdp_watts": 99999}, "1000"),
+    ({"fixed_watts": -1}, "2000"),
     ({"pools": []}, "Au moins une pool"),
     ({"pools": [{"host": "pool.example", "port": 0}]}, "port"),
     ({"pools": [{"host": "bad host", "port": 3333}]}, "Hôte"),

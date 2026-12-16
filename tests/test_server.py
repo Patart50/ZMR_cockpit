@@ -62,13 +62,20 @@ def test_start_without_miner(client):
 
 def test_history_and_bad_period(client):
     status, d, _ = client.request("GET", "/api/history?period=1h")
-    assert status == 200 and d["times"] == [] and d["range"][1] - d["range"][0] == 3600
+    assert status == 200 and d["points"] == [] and 3600 <= d["range"][1] - d["range"][0] < 3660
+    assert d["bucket"] == 60
     assert client.request("GET", "/api/history?period=2h")[0] == 400
+    status, d, _ = client.request("GET", "/api/daily?days=60")
+    assert status == 200 and d["rows"] == []
+
+
+def test_pause_needs_running_miner(client):
+    status, out, _ = client.request("POST", "/api/miner/pause", {})
+    assert status == 409 and "arrêté" in out["error"]
 
 
 def test_static_files(client):
-    for name in ("app.js", "util.js", "charts.js", "apropos.js", "support.js", "zmr.css", "theme.css",
-                 "vendor/qrcode.js", "icone.svg", "fonts/public-sans-latin-wght-normal.woff2"):
+    for name in ("cockpit.js", "cockpit.css", "apropos.js", "support.js", "vendor/qrcode.js", "icone.svg"):
         assert client.request("GET", f"/static/{name}", token=False)[0] == 200, name
     for bad in ("../zmr_cockpit.py", "vendor/LISEZMOI.md", "index.html", "%2e%2e/config.json"):
         assert client.request("GET", f"/static/{bad}", token=False)[0] == 404, bad

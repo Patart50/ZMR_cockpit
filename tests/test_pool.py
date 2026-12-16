@@ -42,13 +42,13 @@ def test_error_keeps_last_value_and_is_reported():
 
 def test_economics():
     stats = zc.parse_pool_stats(POOL_STATS)
-    cfg = {**zc.empty_config(), "watts": 28, "kwh_price": "0.20", "price_eur": "0.50"}
-    e = zc.economics(4000.0, stats, cfg)
+    cfg = {**zc.empty_config(), "kwh_price": "0.20", "price_eur": "0.50"}
+    e = zc.economics(4000.0, stats, cfg, 28)
     # 4 kH/s sur 4 MH/s = 0,1 % ; 1152 blocs/jour × 12,5 ZMR × 0,99 × 0,97 × 0,001
     expected = Decimal("0.001") * 1152 * Decimal("12.5") * Decimal("0.99") * Decimal("0.97")
-    assert Decimal(e["zmr_day"]) == expected.quantize(Decimal("0.0001"))
-    assert e["kwh_day"] == "0.67" and e["power_eur_day"] == "0.13"
-    assert Decimal(e["net_eur_day"]) == (Decimal(e["eur_day"]) - Decimal("0.13"))
+    assert Decimal(e["zmr_day"]) == expected.quantize(Decimal("0.00000001"))
+    assert e["kwh_day"] == "0.67" and e["power_eur_day"] == "0.1344"
+    assert Decimal(e["net_eur_day"]) == (Decimal(e["eur_day"]) - Decimal("0.1344")).quantize(Decimal("0.0001"))
 
 
 def test_economics_without_data():

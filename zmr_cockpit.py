@@ -40,7 +40,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # ======================== CONSTANTES ========================
 DEFAULT_HOST = "127.0.0.1"
@@ -55,8 +55,10 @@ MAX_DRAIN = 1024 * 1024
 SAMPLE_S = 5.0                 # lecture de l'API du mineur
 HISTORY_S = 60                 # un point d'historique par minute
 HISTORY_DAYS = 400
-PERIODS = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "1y": 365 * 86400}
-MAX_POINTS = 360
+# période affichée → (durée, taille d'un intervalle du graphique), comme le cockpit Multi-RX
+PERIODS = {"1h": (3600, 60), "6h": (6 * 3600, 300), "24h": (86400, 900), "7d": (7 * 86400, 3600),
+           "30d": (30 * 86400, 14400)}
+MAX_GAP_S = 30.0               # au-delà, un trou entre deux lectures n'est pas compté comme du minage
 
 # Zecnero, d'après https://zecnero.org/mine et https://pool.zecnero.org/api
 ALGO = "rx/zecnero2"
@@ -87,11 +89,11 @@ CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
-    ".woff2": "font/woff2",
     ".svg": "image/svg+xml",
 }
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-       "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+# style-src 'unsafe-inline' : largeurs des barres et couleurs posées en attribut style par la page (pas de script).
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
@@ -199,7 +201,8 @@ def empty_config() -> dict:
         "miner_path": "",        # vide = mineur installé par le cockpit (dossier miner/)
         "autostart": False,
         "kwh_price": "0",
-        "watts": 0,
+        "tdp_watts": 65,         # puissance du processeur à pleine charge (TDP)
+        "fixed_watts": 0,        # reste du PC : carte mère, RAM, disques, pertes de l'alimentation
         "price_eur": "0",
     }
 
@@ -313,14 +316,15 @@ def validate_config(data: Any, base: dict | None = None) -> dict:
         cfg["kwh_price"] = _decimal(data.get("kwh_price"), "Prix du kWh", Decimal(0), Decimal(10))
     if "price_eur" in data:
         cfg["price_eur"] = _decimal(data.get("price_eur"), "Cours du ZMR", Decimal(0), Decimal(1_000_000))
-    if "watts" in data:
-        try:
-            w = int(Decimal(str(data.get("watts") or 0).replace(",", ".")))
-        except (InvalidOperation, ValueError):
-            raise ConfigError("Consommation : nombre de watts attendu.") from None
-        if not 0 <= w <= 5000:
-            raise ConfigError("Consommation : entre 0 et 5000 W.")
-        cfg["watts"] = w
+    for key, label, hi in (("tdp_watts", "TDP du processeur", 1000), ("fixed_watts", "Watts hors processeur", 2000)):
+        if key in data:
+            try:
+                w = int(Decimal(str(data.get(key) or 0).replace(",", ".")))
+            except (InvalidOperation, ValueError):
+                raise ConfigError(f"{label} : nombre de watts attendu.") from None
+            if not 0 <= w <= hi:
+                raise ConfigError(f"{label} : entre 0 et {hi} W.")
+            cfg[key] = w
     cfg["version"] = CONFIG_VERSION
     return cfg
 
@@ -517,6 +521,172 @@ def recommend(cpu: dict) -> dict:
     return {"threads": best, "why": why, "hugepages_needed": hp_needed, "tips": tips}
 
 
+# ======================== SYSTÈME (température, CPU, RAM) ========================
+TEMP_SENSORS = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz")
+
+
+def parse_proc_stat(text: str) -> list[tuple[int, int]]:
+    """/proc/stat → [(occupé, total)] : d'abord l'ensemble, puis chaque thread logique."""
+    out = []
+    for line in text.splitlines():
+        if not line.startswith("cpu"):
+            continue
+        parts = line.split()
+        try:
+            v = [int(x) for x in parts[1:9]]
+        except ValueError:
+            continue
+        idle = v[3] + (v[4] if len(v) > 4 else 0)
+        out.append((sum(v) - idle, sum(v)))
+    return out
+
+
+def parse_meminfo_ram(text: str) -> dict:
+    vals = {}
+    for line in text.splitlines():
+        k, _, v = line.partition(":")
+        if k in ("MemTotal", "MemAvailable", "MemFree"):
+            vals[k] = int(v.split()[0])
+    total = vals.get("MemTotal")
+    avail = vals.get("MemAvailable", vals.get("MemFree"))
+    if not total or avail is None:
+        return {}
+    return {"ram": round(100 * (total - avail) / total, 1), "ram_total_gb": round(total / 1048576, 1)}
+
+
+def linux_temp(hwmon: Path = Path("/sys/class/hwmon"), thermal: Path = Path("/sys/class/thermal")) -> float | None:
+    """Température du processeur (°C) : capteur hwmon connu, sinon zone thermique x86_pkg_temp."""
+    found: dict[str, float] = {}
+    try:
+        for d in sorted(hwmon.iterdir()):
+            try:
+                name = (d / "name").read_text().strip()
+            except OSError:
+                continue
+            if name not in TEMP_SENSORS:
+                continue
+            vals = []
+            for f in d.glob("temp*_input"):
+                try:
+                    vals.append(int(f.read_text().strip()) / 1000)
+                except (OSError, ValueError):
+                    pass
+            if vals:
+                found.setdefault(name, max(vals))
+    except OSError:
+        pass
+    for name in TEMP_SENSORS:
+        if name in found and 0 < found[name] < 150:
+            return round(found[name], 1)
+    try:
+        zones = sorted(thermal.glob("thermal_zone*"))
+    except OSError:
+        zones = []
+    for want in ("x86_pkg_temp", None):
+        for z in zones:
+            try:
+                kind = (z / "type").read_text().strip()
+                t = int((z / "temp").read_text().strip()) / 1000
+            except (OSError, ValueError):
+                continue
+            if (want is None or kind == want) and 0 < t < 150:
+                return round(t, 1)
+    return None
+
+
+class SystemStats:
+    """Charge CPU (totale et par thread), RAM et température, sans dépendance.
+
+    psutil est utilisé s'il est installé (Windows, macOS) ; sous Linux, /proc et /sys suffisent.
+    Sous Windows sans psutil : CPU et RAM par l'API Windows, pas de température. Sous WSL,
+    Windows ne transmet pas la température au noyau Linux : elle reste « N/A ».
+    """
+
+    def __init__(self, platform: str = sys.platform, proc: Path = Path("/proc")):
+        self.platform = platform
+        self.proc = proc
+        self.prev: list[tuple[int, int]] | None = None
+        self.prev_win: tuple[int, int] | None = None
+        try:
+            import psutil  # type: ignore[import-not-found]
+            self.psutil = psutil
+            psutil.cpu_percent(percpu=True)
+        except Exception:  # noqa: BLE001 — module facultatif
+            self.psutil = None
+
+    def read(self) -> dict:
+        out: dict[str, Any] = {"cpu": None, "cores": [], "ram": None, "ram_total_gb": None, "temp": None}
+        if self.platform.startswith("linux"):
+            try:
+                cur = parse_proc_stat((self.proc / "stat").read_text())
+                if self.prev and len(self.prev) == len(cur):
+                    pct = [round(100 * (b - pb) / (t - pt), 1) if t > pt else 0.0
+                           for (b, t), (pb, pt) in zip(cur, self.prev, strict=True)]
+                    out["cpu"], out["cores"] = pct[0], pct[1:]
+                self.prev = cur
+            except OSError:
+                pass
+            try:
+                out.update(parse_meminfo_ram((self.proc / "meminfo").read_text()))
+            except OSError:
+                pass
+            out["temp"] = linux_temp()
+            return out
+        if self.psutil:
+            ps = self.psutil
+            try:
+                cores = ps.cpu_percent(percpu=True)
+                out["cores"] = [round(c, 1) for c in cores]
+                out["cpu"] = round(sum(cores) / len(cores), 1) if cores else None
+                vm = ps.virtual_memory()
+                out["ram"], out["ram_total_gb"] = round(vm.percent, 1), round(vm.total / 2**30, 1)
+                temps = getattr(ps, "sensors_temperatures", lambda: {})() or {}
+                for key in TEMP_SENSORS:
+                    if temps.get(key):
+                        out["temp"] = round(max(t.current for t in temps[key]), 1)
+                        break
+            except Exception:  # noqa: BLE001, S110 — capteurs absents selon la machine
+                pass
+            return out
+        if self.platform == "win32":
+            out.update(self._windows())
+        return out
+
+    def _windows(self) -> dict:
+        import ctypes
+        from ctypes import wintypes
+
+        out: dict[str, Any] = {}
+        idle, kern, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        if k32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+            def val(ft):
+                return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+            i, total = val(idle), val(kern) + val(user)   # le temps noyau inclut le temps inactif
+            if self.prev_win and total > self.prev_win[1]:
+                di, dt = i - self.prev_win[0], total - self.prev_win[1]
+                out["cpu"] = round(100 * (dt - di) / dt, 1)
+            self.prev_win = (i, total)
+
+        class MemStatus(ctypes.Structure):
+            _fields_ = [("dwLength", wintypes.DWORD), ("dwMemoryLoad", wintypes.DWORD),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        m = MemStatus()
+        m.dwLength = ctypes.sizeof(MemStatus)
+        if k32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            out["ram"], out["ram_total_gb"] = float(m.dwMemoryLoad), round(m.ullTotalPhys / 2**30, 1)
+        return out
+
+
+def power_watts(cfg: dict, cpu_pct: float | None) -> tuple[float, float]:
+    """Puissance estimée = TDP × charge CPU + watts hors processeur (estimation, pas une mesure)."""
+    tdp, fixed = float(cfg.get("tdp_watts") or 0), float(cfg.get("fixed_watts") or 0)
+    return round(tdp * (cpu_pct or 0) / 100 + fixed, 1), tdp + fixed
+
+
 # ======================== MINEUR : INSTALLATION ========================
 class MinerError(Exception):
     pass
@@ -634,8 +804,9 @@ def xmrig_config(cfg: dict, threads: int, log_file: Path, token: str, wsl: bool)
         "print-time": 60,
         "retries": 5,
         "retry-pause": 5,
+        # restricted False : pause / reprise par l'API. Elle reste sur 127.0.0.1 et exige le jeton.
         "http": {"enabled": True, "host": "127.0.0.1", "port": XMRIG_API_PORT, "access-token": token,
-                 "restricted": True},
+                 "restricted": False},
         "cpu": {"enabled": True, "huge-pages": bool(cfg.get("huge_pages", True)), "huge-pages-jit": False,
                 "priority": int(cfg.get("priority", 1)), "yield": True, "rx": [-1] * max(1, threads)},
         "randomx": {"init": -1, "mode": "auto", "1gb-pages": False, "rdmsr": not wsl, "wrmsr": not wsl,
@@ -767,6 +938,19 @@ class Miner:
             self.proc = None
             self.pid_file.unlink(missing_ok=True)
             return "Mineur arrêté."
+
+    def rpc(self, method: str, timeout: float = 3.0) -> bool:
+        """Commande JSON-RPC du mineur (pause, resume)."""
+        body = json.dumps({"id": 1, "jsonrpc": "2.0", "method": method}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{XMRIG_API_PORT}/json_rpc", data=body,  # noqa: S310
+                                     headers={"Authorization": f"Bearer {self._token()}",
+                                              "Content-Type": "application/json"})
+        try:
+            with _LOCAL.open(req, timeout=timeout) as resp:
+                out = json.loads(resp.read(64 * 1024))
+        except (OSError, ValueError):
+            return False
+        return isinstance(out, dict) and "error" not in out
 
     def summary(self, timeout: float = 2.0) -> dict | None:
         token = self._token()
@@ -956,72 +1140,126 @@ class PoolApi:
         return self._get("/miner/" + urllib.parse.quote(address, safe=""), lambda r: parse_pool_miner(r, units), now)
 
 
-def economics(hashrate: float | None, stats: dict | None, cfg: dict) -> dict:
+def economics(hashrate: float | None, stats: dict | None, cfg: dict, watts: float | None = None) -> dict:
     """Estimation des gains par jour (moyenne statistique, frais de pool et part fondateur déduits)."""
     out: dict[str, Any] = {"zmr_day": None, "eur_day": None, "power_eur_day": None, "net_eur_day": None,
-                           "kwh_day": None}
-    watts = int(cfg.get("watts") or 0)
+                           "kwh_day": None, "watts": watts}
     kwh_price = Decimal(cfg.get("kwh_price") or "0")
     if watts:
-        kwh = Decimal(watts) * 24 / 1000
+        kwh = Decimal(str(watts)) * 24 / 1000
         out["kwh_day"] = format(kwh.quantize(Decimal("0.01")), "f")
-        out["power_eur_day"] = format((kwh * kwh_price).quantize(Decimal("0.01")), "f")
+        out["power_eur_day"] = format((kwh * kwh_price).quantize(Decimal("0.0001")), "f")
     if not (hashrate and stats and stats.get("net_hashrate") and stats.get("reward")):
         return out
     share = Decimal(str(hashrate)) / Decimal(str(stats["net_hashrate"]))
     blocks = Decimal(86400) / Decimal(stats.get("block_time") or BLOCK_TIME_S)
     fee = Decimal(str(stats.get("fee") or 0)) / 100
     zmr = share * blocks * Decimal(stats["reward"]) * (1 - fee) * (1 - FOUNDER_SHARE)
-    out["zmr_day"] = format(zmr.quantize(Decimal("0.0001")), "f")
+    out["zmr_day"] = format(zmr.quantize(Decimal("0.00000001")).normalize(), "f")
     price = Decimal(cfg.get("price_eur") or "0")
     if price:
         eur = zmr * price
-        out["eur_day"] = format(eur.quantize(Decimal("0.01")), "f")
+        out["eur_day"] = format(eur.quantize(Decimal("0.0001")), "f")
         if out["power_eur_day"] is not None:
-            out["net_eur_day"] = format((eur - Decimal(out["power_eur_day"])).quantize(Decimal("0.01")), "f")
+            out["net_eur_day"] = format((eur - Decimal(out["power_eur_day"])).quantize(Decimal("0.0001")), "f")
     return out
 
 
 # ======================== HISTORIQUE ========================
 class History:
+    """Une ligne par minute de minage : hashrate moyen et pic, CPU, température max, énergie, gains espérés."""
+
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.Lock()
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
-            db.execute("CREATE TABLE IF NOT EXISTS samples (ts INTEGER PRIMARY KEY, hr REAL, hr15m REAL, "
-                       "accepted INTEGER, rejected INTEGER, pool_hr REAL)")
+            db.execute("CREATE TABLE IF NOT EXISTS minutes (ts INTEGER PRIMARY KEY, n INTEGER, hs_sum REAL, "
+                       "hs_max REAL, cpu_sum REAL, temp_max REAL, secs REAL, wh REAL, coins REAL, pool_hr REAL)")
 
     def _db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
 
-    def add(self, ts: int, hr: float | None, hr15m: float | None, accepted: int | None, rejected: int | None,
-            pool_hr: float | None) -> None:
+    def add(self, now: float, hs: float, cpu: float | None, temp: float | None, dt: float, wh: float, coins: float,
+            pool_hr: float | None = None) -> None:
+        """Ajoute une lecture (dt secondes de minage) à la minute en cours."""
+        minute = int(now // HISTORY_S * HISTORY_S)
         with self.lock, self._db() as db:
-            db.execute("INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?)",
-                       (ts, hr, hr15m, accepted, rejected, pool_hr))
+            db.execute("INSERT INTO minutes VALUES (?,1,?,?,?,?,?,?,?,?) ON CONFLICT(ts) DO UPDATE SET n = n + 1, "
+                       "hs_sum = hs_sum + excluded.hs_sum, hs_max = MAX(hs_max, excluded.hs_max), "
+                       "cpu_sum = cpu_sum + excluded.cpu_sum, temp_max = MAX(temp_max, excluded.temp_max), "
+                       "secs = secs + excluded.secs, wh = wh + excluded.wh, coins = coins + excluded.coins, "
+                       "pool_hr = COALESCE(excluded.pool_hr, pool_hr)",
+                       (minute, hs, hs, cpu or 0.0, temp or 0.0, dt, wh, coins, pool_hr))
 
     def purge(self, now: float) -> None:
         with self.lock, self._db() as db:
-            db.execute("DELETE FROM samples WHERE ts < ?", (int(now - HISTORY_DAYS * 86400),))
+            db.execute("DELETE FROM minutes WHERE ts < ?", (int(now - HISTORY_DAYS * 86400),))
 
-    def series(self, period: str, now: float | None = None) -> dict:
-        span = PERIODS.get(period)
-        if not span:
+    @staticmethod
+    def _money(coins: float, wh: float, cfg: dict) -> dict:
+        price, kwh = float(cfg.get("price_eur") or 0), float(cfg.get("kwh_price") or 0)
+        eur = coins * price if price else None
+        cost = wh / 1000 * kwh
+        return {"coins": coins, "eur": eur, "cost": cost, "kwh": wh / 1000,
+                "profit": (eur - cost) if eur is not None else None}
+
+    def series(self, period: str, cfg: dict | None = None, now: float | None = None) -> dict:
+        if period not in PERIODS:
             raise ConfigError("Période inconnue.")
+        span, bucket = PERIODS[period]
+        cfg = cfg or {}
         now = time.time() if now is None else now
-        t0 = int(now - span)
-        bucket = max(HISTORY_S, span // MAX_POINTS)
+        t0 = int(now - span) // bucket * bucket
         with self.lock, self._db() as db:
-            rows = db.execute("SELECT (ts / ?) * ? AS b, AVG(hr), AVG(pool_hr) FROM samples WHERE ts >= ? "
+            rows = db.execute("SELECT (ts / ?) * ? AS b, SUM(n), SUM(hs_sum), MAX(hs_max), SUM(cpu_sum), "
+                              "MAX(temp_max), SUM(secs), SUM(wh), SUM(coins), AVG(pool_hr) FROM minutes WHERE ts >= ? "
                               "GROUP BY b ORDER BY b", (bucket, bucket, t0)).fetchall()
-        return {"range": [t0, int(now)], "bucket": bucket, "times": [r[0] for r in rows],
-                "hr": [r[1] for r in rows], "pool_hr": [r[2] for r in rows]}
+        points = []
+        for b, n, hs_sum, hs_max, cpu_sum, temp_max, secs, wh, coins, pool_hr in rows:
+            m = self._money(coins or 0, wh or 0, cfg)
+            points.append({"t": b, "hs": hs_sum / n if n else None, "hs_max": hs_max,
+                           "cpu": cpu_sum / n if n else None, "temp": temp_max or None,
+                           "watts": wh * 3600 / secs if secs else None, "cover": min(1.0, (secs or 0) / bucket),
+                           "coins": m["coins"], "eur": m["eur"], "cost": m["cost"], "pool_hr": pool_hr})
+        return {"range": [t0, int(now)], "bucket": bucket, "points": points}
+
+    def daily(self, days: int, cfg: dict, now: float | None = None) -> list[dict]:
+        """Une ligne par jour (heure locale), du plus récent au plus ancien."""
+        now = time.time() if now is None else now
+        with self.lock, self._db() as db:
+            rows = db.execute("SELECT date(ts, 'unixepoch', 'localtime') AS d, SUM(n), SUM(hs_sum), SUM(secs), "
+                              "SUM(wh), SUM(coins) FROM minutes WHERE ts >= ? GROUP BY d ORDER BY d DESC",
+                              (int(now - days * 86400),)).fetchall()
+        return [{"day": d, "hours": (secs or 0) / 3600, "hs_avg": hs / n if n else None,
+                 **self._money(coins or 0, wh or 0, cfg)} for d, n, hs, secs, wh, coins in rows]
+
+    def totals(self, cfg: dict, now: float | None = None) -> dict:
+        """Gains espérés et électricité : aujourd'hui (depuis minuit, heure locale) et depuis le début."""
+        now = time.time() if now is None else now
+        lt = time.localtime(now)
+        midnight = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)))
+        out = {}
+        with self.lock, self._db() as db:
+            for key, since in (("today", midnight), ("total", 0)):
+                secs, wh, coins, first = db.execute("SELECT SUM(secs), SUM(wh), SUM(coins), MIN(ts) FROM minutes "
+                                                    "WHERE ts >= ?", (since,)).fetchone()
+                out[key] = {"hours": (secs or 0) / 3600, "since": first, **self._money(coins or 0, wh or 0, cfg)}
+            h1 = db.execute("SELECT SUM(hs_sum) / SUM(n) FROM minutes WHERE ts >= ?", (int(now - 3600),)).fetchone()[0]
+            h24 = db.execute("SELECT SUM(hs_sum) / SUM(n), MAX(hs_max) FROM minutes WHERE ts >= ?",
+                             (int(now - 86400),)).fetchone()
+            rec = db.execute("SELECT MAX(hs_max) FROM minutes").fetchone()[0]
+            spark = db.execute("SELECT ts, hs_sum / n FROM minutes WHERE ts >= ? ORDER BY ts",
+                               (int(now - 3600),)).fetchall()
+        out["hashrate"] = {"avg_1h": h1, "avg_24h": h24[0], "peak_24h": h24[1], "record": rec,
+                           "spark": [{"t": t, "hr": v} for t, v in spark][-60:]}
+        return out
 
 
 # ======================== COCKPIT ========================
 class Cockpit:
-    def __init__(self, data_dir: Path, pool_api: PoolApi | None = None, cpu: dict | None = None):
+    def __init__(self, data_dir: Path, pool_api: PoolApi | None = None, cpu: dict | None = None,
+                 system: SystemStats | None = None):
         self.data_dir = data_dir
         self.config_path = data_dir / CONFIG_NAME
         self.config = load_config(self.config_path)
@@ -1033,6 +1271,10 @@ class Cockpit:
         self.advice = recommend(self.cpu)
         self.lock = threading.Lock()
         self.live: dict | None = None
+        self.system = system or SystemStats()
+        self.sys_live: dict = {"cpu": None, "cores": [], "ram": None, "ram_total_gb": None, "temp": None,
+                               **self.system.read()}   # première lecture : référence pour la charge CPU
+        self._last_sample: float | None = None
         self.message: str = ""
         self.install_state: dict = {"busy": False, "error": None, "done": None}
         self.stop_event = threading.Event()
@@ -1068,6 +1310,13 @@ class Cockpit:
     def stop_miner(self) -> tuple[int, dict]:
         return 200, {"message": self.miner.stop()}
 
+    def pause_miner(self, resume: bool = False) -> tuple[int, dict]:
+        if not self.miner.running():
+            return 409, {"error": "Le mineur est arrêté."}
+        if not self.miner.rpc("resume" if resume else "pause"):
+            return 502, {"error": "Le mineur ne répond pas (redémarrez-le pour activer la pause)."}
+        return 200, {"message": "Minage repris." if resume else "Minage en pause (le mineur reste lancé)."}
+
     def restart_miner(self) -> tuple[int, dict]:
         self.miner.stop()
         return self.start_miner()
@@ -1102,21 +1351,29 @@ class Cockpit:
 
     # ---------- échantillonnage ----------
     def sample(self, now: float | None = None) -> None:
+        """Lecture toutes les 5 s : mineur et système ; les secondes de minage s'ajoutent à la minute en cours."""
         now = time.time() if now is None else now
         live = parse_summary(self.miner.summary()) if self.miner.running() else None
+        sys_live = self.system.read()
         with self.lock:
             self.live = live
-        minute = int(now // HISTORY_S * HISTORY_S)
-        if live and getattr(self, "_last_minute", None) != minute:
-            self._last_minute = minute
-            pool_hr = None
-            addr = self.config.get("address")
-            if addr:
-                hit = self.pool.cache.get("/miner/" + addr)
-                if hit and hit[1]:
-                    pool_hr = hit[1].get("hashrate")
-            self.history.add(minute, live.get("hr60s") or live.get("hr10s"), live.get("hr15m"),
-                             live.get("accepted"), live.get("rejected"), pool_hr)
+            self.sys_live = sys_live
+        prev, self._last_sample = self._last_sample, now
+        hs = (live or {}).get("hr10s") or (live or {}).get("hr60s")
+        if not (live and hs and not live.get("paused")) or prev is None or not 0 < now - prev <= MAX_GAP_S:
+            return
+        dt = now - prev
+        watts, _ = power_watts(self.config, sys_live.get("cpu"))
+        stats = (self.pool.cache.get("/stats") or (0, None))[1]
+        eco = economics(hs, stats, self.config)
+        coins = float(eco["zmr_day"]) * dt / 86400 if eco["zmr_day"] else 0.0
+        pool_hr = None
+        addr = self.config.get("address")
+        if addr:
+            hit = self.pool.cache.get("/miner/" + urllib.parse.quote(addr, safe=""))
+            if hit and hit[1]:
+                pool_hr = hit[1].get("hashrate")
+        self.history.add(now, hs, sys_live.get("cpu"), sys_live.get("temp"), dt, watts * dt / 3600, coins, pool_hr)
 
     def run_sampler(self) -> None:
         last_purge = 0.0
@@ -1142,6 +1399,17 @@ class Cockpit:
         hr = (live or {}).get("hr60s") or (live or {}).get("hr10s") or (account or {}).get("hashrate")
         binary = self.miner.binary(cfg)
         uses_official = any(p["host"] == OFFICIAL_HOST and p.get("enabled", True) for p in cfg["pools"])
+        sysl = dict(self.sys_live)
+        watts, max_watts = power_watts(cfg, sysl.get("cpu") if running else 0)
+        hp = self.cpu.get("hugepages") or {}
+        if self.cpu.get("platform", "").startswith("linux"):
+            try:
+                hp = read_hugepages(Path("/proc/meminfo").read_text(encoding="utf-8"))
+            except OSError:
+                pass
+        sysl.update({"watts": watts, "max_watts": max_watts, "hp_total": hp.get("total"),
+                     "hp_used": (hp["total"] - hp["free"]) if hp.get("total") is not None and hp.get("free") is not None
+                     else None, "hp_needed": HUGEPAGES_BASE + self.threads()})
         return {
             "version": __version__,
             "config": self.public_config(),
@@ -1154,7 +1422,9 @@ class Cockpit:
             "pool": {"official": uses_official, "stats": stats, "stats_error": stats_err, "stats_ts": stats_ts,
                      "account": account, "account_error": account_err, "account_ts": account_ts,
                      "worker": cfg.get("worker", "")},
-            "economics": economics(hr, stats, cfg),
+            "economics": economics(hr, stats, cfg, watts if running else 0),
+            "system": sysl,
+            "gains": self.history.totals(cfg),
             "now": time.time(),
         }
 
@@ -1267,12 +1537,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, c.state())
             if path == "/api/log":
                 return self._json(200, c.log())
+            q = dict(urllib.parse.parse_qsl(query))
             if path == "/api/history":
-                period = dict(urllib.parse.parse_qsl(query)).get("period", "24h")
                 try:
-                    return self._json(200, c.history.series(period))
+                    return self._json(200, c.history.series(q.get("period", "24h"), c.config))
                 except ConfigError as e:
                     return self._error(400, str(e))
+            if path == "/api/daily":
+                days = int(q["days"]) if q.get("days", "").isdigit() else 60
+                return self._json(200, {"rows": c.history.daily(max(1, min(days, HISTORY_DAYS)), c.config)})
         self._error(404, "Introuvable.")
 
     do_HEAD = do_GET
@@ -1299,6 +1572,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ("POST", "/api/miner/start"): c.start_miner,
             ("POST", "/api/miner/stop"): c.stop_miner,
             ("POST", "/api/miner/restart"): c.restart_miner,
+            ("POST", "/api/miner/pause"): c.pause_miner,
+            ("POST", "/api/miner/resume"): lambda: c.pause_miner(resume=True),
             ("POST", "/api/miner/install"): c.install,
             ("POST", "/api/optimize"): lambda: c.apply_threads(data),
         }
