@@ -10,7 +10,7 @@ def test_parse_stats():
     s = zc.parse_pool_stats(POOL_STATS)
     assert s["reward"] == "12.5" and s["min_payment"] == "0.5" and s["block_time"] == 75
     assert s["net_hashrate"] == 4_000_000 and s["height"] == 60000 and s["fee"] == 1
-    assert s["last_block"] == 1797300000 and s["warning"] == ""
+    assert s["last_block"] == 1797300000 and s["pool_share"] == 0.3037
 
 
 def test_parse_miner_amounts_in_zatoshis():
@@ -54,3 +54,17 @@ def test_economics():
 def test_economics_without_data():
     e = zc.economics(None, None, zc.empty_config())
     assert e["zmr_day"] is None and e["power_eur_day"] is None
+
+
+def test_real_stats_response():
+    """Extrait d'une vraie réponse de pool.zecnero.org/api/stats (16/12/2026)."""
+    import json
+    from pathlib import Path
+
+    raw = json.loads((Path(__file__).parent / "pool_stats_2026-12-16.json").read_text(encoding="utf-8"))
+    s = zc.parse_pool_stats(raw)
+    assert s["algorithm"] == zc.ALGO and s["block_time"] == 75 and s["min_payment"] == "0.5"
+    assert s["net_hashrate"] > 0 and Decimal(s["reward"]) > 0 and 0 < s["pool_share"] < 1
+    ports = {p["port"]: p["tls"] for p in raw["config"]["ports"]}
+    assert ports == {zc.OFFICIAL_PORT_TLS: True, zc.OFFICIAL_PORT: False}
+    assert raw["config"]["stratumTls"] == f"{zc.OFFICIAL_HOST}:{zc.OFFICIAL_PORT_TLS}"

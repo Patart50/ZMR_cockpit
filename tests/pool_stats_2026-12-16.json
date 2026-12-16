@@ -1,0 +1,46 @@
+{
+ "config": {
+  "algorithm": "rx/zecnero2",
+  "coin": "Zecnero",
+  "coinDifficultyTarget": 75,
+  "coinUnits": 100000000,
+  "fee": 1.0,
+  "maturity": 100,
+  "minPaymentThreshold": 50000000,
+  "payoutScheme": "PPLNS",
+  "ports": [
+   {
+    "desc": "vardiff, TLS",
+    "difficulty": 300000,
+    "port": 3334,
+    "tls": true
+   },
+   {
+    "desc": "vardiff",
+    "difficulty": 300000,
+    "port": 3333,
+    "tls": false
+   }
+  ],
+  "stratum": "stratum.zecnero.org:3333",
+  "stratumTls": "stratum.zecnero.org:3334",
+  "symbol": "ZMR"
+ },
+ "network": {
+  "difficulty": 5764386170,
+  "hashrate": 79299795,
+  "height": 5272,
+  "reward": 606250000
+ },
+ "pool": {
+  "hashrate": 24751916,
+  "hashrate1h": 24086689,
+  "miners": 481,
+  "workers": 1559,
+  "totalBlocks": 1345,
+  "lastBlockFound": "1797441538000"
+ },
+ "warning": {
+  "networkShare": 0.3121308951681401
+ }
+}

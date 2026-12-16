@@ -39,7 +39,7 @@ POOL_STATS = {
     "pool": {"hashrate": 2500000, "miners": 420, "workers": 800, "totalBlocks": 1234,
              "lastBlockFound": "1797300000000"},
     "network": {"height": 60000, "difficulty": 300000000, "hashrate": 4000000, "reward": 1250000000},
-    "warning": {"networkShare": ""},
+    "warning": {"networkShare": 0.3037},
 }
 
 

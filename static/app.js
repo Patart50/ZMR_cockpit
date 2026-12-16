@@ -63,7 +63,6 @@ function renderNotices(s) {
       h('span', {}, `${live.hugepages_pct} % seulement, hashrate réduit. `,
         h('button', { class: 'linklike', type: 'button', onclick: openOptimize }, 'Voir comment les activer'), '.')));
   }
-  if (s.pool.stats && s.pool.stats.warning) n.push(h('div', { class: 'notice' }, h('strong', {}, 'Pool :'), h('span', {}, s.pool.stats.warning)));
   fill($('notices'), n);
 }
 
@@ -146,6 +145,7 @@ function renderEco(s) {
   fill($('eco-metrics'),
     metric('Hashrate du réseau', st ? fmtHr(st.net_hashrate) : '—'),
     metric('Hashrate de la pool', st ? `${fmtHr(st.pool_hashrate)} · ${nf0.format(st.pool_miners || 0)} mineurs` : '—'),
+    metric('Part de la pool dans le réseau', st && st.pool_share !== null ? `${nf1.format(st.pool_share * 100)} %` : '—'),
     metric('Récompense par bloc', st ? fmtAmount(st.reward, 'ZMR') : '—'),
     metric('Gains estimés / jour', e.zmr_day ? fmtAmount(e.zmr_day, 'ZMR') : '—', 'big'),
     metric('Soit', eur(e.eur_day)),

@@ -891,14 +891,10 @@ def parse_pool_stats(raw: Any) -> dict:
         "net_difficulty": _num(n.get("difficulty")),
         "net_hashrate": _num(n.get("hashrate")),
         "reward": _zmr(n.get("reward"), units),
-        "warning": pool_warning(raw.get("warning")),
+        # Part du hashrate réseau détenue par la pool (0 à 1), publiée sous « warning.networkShare ».
+        "pool_share": _num((raw.get("warning") or {}).get("networkShare")) if isinstance(raw.get("warning"), dict)
+        else None,
     }
-
-
-def pool_warning(w: Any) -> str:
-    if isinstance(w, dict):
-        w = w.get("networkShare") or ""
-    return str(w or "")[:300]
 
 
 def parse_pool_miner(raw: Any, units: Decimal = ZATOSHI) -> dict:
