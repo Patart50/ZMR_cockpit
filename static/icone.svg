@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="zmr-cockpit">
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#2541b2"/>
+  <rect x="14" y="14" width="36" height="36" rx="4" fill="none" stroke="#ffffff" stroke-width="4"/>
+  <path d="M24 25h16L24 39h16" fill="none" stroke="#f2b45a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M22 8v6M32 8v6M42 8v6M22 50v6M32 50v6M42 50v6M8 22h6M8 32h6M8 42h6M50 22h6M50 32h6M50 42h6" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+</svg>

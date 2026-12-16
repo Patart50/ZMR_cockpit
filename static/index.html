@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="cockpit-token" content="__COCKPIT_TOKEN__" />
+    <meta name="color-scheme" content="light dark" />
+    <title>zmr-cockpit</title>
+    <link rel="icon" href="/static/icone.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/zmr.css" />
+    <script src="/static/vendor/qrcode.js"></script>
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#contenu">Aller au contenu</a>
+    <header class="top panel">
+      <div class="brand">
+        <img src="/static/icone.svg" alt="" width="40" height="40" />
+        <div>
+          <h1>zmr-cockpit <span class="brand-sub">— Minage Zecnero (ZMR) sur processeur</span></h1>
+          <p class="top-meta muted" id="top-meta">Pool officielle, sans nœud à installer.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="miner-pill" class="pill pill-wait" role="status">Connexion…</span>
+        <button id="btn-start" class="btn btn-primary" type="button">▶ Démarrer</button>
+        <button id="btn-stop" class="btn hidden" type="button">■ Arrêter</button>
+        <button id="btn-optimize" class="btn" type="button">⚡ Optimiser le CPU</button>
+        <button id="btn-settings" class="btn" type="button">⚙ Paramètres</button>
+        <button id="btn-quit" class="btn btn-quiet btn-small" type="button" title="Arrêter le cockpit (le mineur continue)">✕</button>
+      </div>
+    </header>
+
+    <main id="contenu">
+      <div id="notices" class="notices"></div>
+
+      <section class="grid">
+        <article class="panel card" aria-labelledby="t-miner">
+          <div class="card-head"><h2 id="t-miner">Mineur</h2><span class="muted" id="miner-sub"></span></div>
+          <div class="gauge-row">
+            <div class="gauge" id="gauge" role="img" aria-label="Hashrate">
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle cx="60" cy="60" r="50" class="gauge-track" />
+                <circle cx="60" cy="60" r="50" class="gauge-value" id="gauge-arc" />
+              </svg>
+              <div class="gauge-text"><strong id="hr-main">—</strong><span class="muted small">moyenne 60 s</span></div>
+            </div>
+            <dl class="metrics" id="miner-metrics"></dl>
+          </div>
+        </article>
+
+        <article class="panel card" aria-labelledby="t-pool">
+          <div class="card-head"><h2 id="t-pool">Compte sur la pool</h2><span class="muted" id="pool-sub"></span></div>
+          <div id="pool-body"></div>
+        </article>
+
+        <article class="panel card" aria-labelledby="t-eco">
+          <div class="card-head"><h2 id="t-eco">Réseau et gains estimés</h2><span class="muted" id="eco-sub"></span></div>
+          <dl class="metrics" id="eco-metrics"></dl>
+          <p class="muted small" id="eco-note"></p>
+        </article>
+      </section>
+
+      <section class="panel card" aria-labelledby="t-hist">
+        <div class="card-head">
+          <h2 id="t-hist">Historique</h2>
+          <div class="seg" role="group" aria-label="Période" id="periods"></div>
+        </div>
+        <div id="chart"></div>
+      </section>
+
+      <section class="panel card" aria-labelledby="t-log">
+        <details id="log-box">
+          <summary><h2 id="t-log">Journal du mineur</h2></summary>
+          <pre class="log mono" id="log"></pre>
+        </details>
+      </section>
+
+      <section class="panel card about-support" id="soutien" aria-labelledby="t-support" tabindex="-1">
+        <h2 id="t-support">Auteur et soutien</h2>
+        <div id="support-box"></div>
+      </section>
+    </main>
+
+    <dialog id="dlg-settings" aria-labelledby="dlg-settings-title">
+      <form id="form-settings" method="dialog" novalidate>
+        <header class="dlg-head">
+          <h2 id="dlg-settings-title">Paramètres</h2>
+          <button class="btn btn-quiet" type="button" data-close aria-label="Fermer">✕</button>
+        </header>
+        <div class="dlg-body">
+          <h3>Paiement</h3>
+          <label class="field">
+            <span>Adresse de paiement Zecnero (nu1…)</span>
+            <input id="f-address" name="address" autocomplete="off" spellcheck="false" placeholder="nu1…" />
+            <small>Adresse unifiée de votre portefeuille Zecnero. La pool officielle paie à partir de 0,5 ZMR, sur cette adresse.</small>
+          </label>
+          <label class="field">
+            <span>Nom du worker</span>
+            <input id="f-worker" name="worker" maxlength="32" autocomplete="off" />
+            <small>Pour reconnaître ce PC sur la pool. Envoyé à la pool sous la forme adresse.worker.</small>
+          </label>
+
+          <h3>Pools</h3>
+          <p class="muted small">Le mineur utilise la première pool active, puis passe à la suivante si elle ne répond plus.</p>
+          <div id="pools"></div>
+          <div class="actions">
+            <button class="btn btn-small" type="button" id="pool-add">+ Ajouter une pool</button>
+            <button class="btn btn-small" type="button" id="pool-official">Rétablir la pool officielle</button>
+          </div>
+
+          <h3>Processeur</h3>
+          <div class="row2">
+            <label class="field">
+              <span>Threads</span>
+              <input id="f-threads" name="threads" type="number" min="0" max="1024" />
+              <small id="f-threads-hint">0 = nombre conseillé.</small>
+            </label>
+            <label class="field">
+              <span>Priorité (0 à 5)</span>
+              <input id="f-priority" name="priority" type="number" min="0" max="5" />
+              <small>1 = basse : le PC reste utilisable.</small>
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" id="f-hugepages" /> Huge pages (fortement conseillé)</label>
+          <label class="check"><input type="checkbox" id="f-autostart" /> Démarrer le mineur à l'ouverture du cockpit</label>
+
+          <h3>Mineur xmrig-zecnero</h3>
+          <p id="miner-status" class="small"></p>
+          <div class="actions">
+            <button class="btn btn-small" type="button" id="btn-install">Télécharger le mineur officiel</button>
+          </div>
+          <label class="field">
+            <span>Ou chemin d'un mineur déjà installé (facultatif)</span>
+            <input id="f-minerpath" name="miner_path" autocomplete="off" spellcheck="false" placeholder="vide = mineur téléchargé par le cockpit" />
+          </label>
+
+          <h3>Électricité et cours</h3>
+          <div class="row3">
+            <label class="field"><span>Consommation (W)</span><input id="f-watts" type="number" min="0" max="5000" /></label>
+            <label class="field"><span>Prix du kWh (€)</span><input id="f-kwh" inputmode="decimal" /></label>
+            <label class="field"><span>Cours du ZMR (€)</span><input id="f-price" inputmode="decimal" /></label>
+          </div>
+          <small class="muted">Tout reste facultatif : sans cours, les gains s'affichent en ZMR seulement.</small>
+          <p class="error" id="settings-error" role="alert"></p>
+        </div>
+        <footer class="dlg-foot">
+          <button class="btn" type="button" data-close>Annuler</button>
+          <button class="btn btn-primary" type="submit">Enregistrer</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-optimize" aria-labelledby="dlg-optimize-title">
+      <div>
+        <header class="dlg-head">
+          <h2 id="dlg-optimize-title">Optimiser le processeur</h2>
+          <button class="btn btn-quiet" type="button" data-close aria-label="Fermer">✕</button>
+        </header>
+        <div class="dlg-body" id="optimize-body"></div>
+        <footer class="dlg-foot">
+          <button class="btn" type="button" data-close>Fermer</button>
+          <button class="btn btn-primary" type="button" id="btn-apply-threads">Appliquer</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+    <div id="live" class="sr-only" aria-live="polite"></div>
+
+    <footer class="foot">
+      Créé par <a href="https://github.com/Patart50" rel="noopener noreferrer" target="_blank">Arnaud (Patart50)</a>
+      · <a href="#soutien">Soutenir le projet</a>
+      · <a href="https://github.com/Patart50/ZMR_cockpit" rel="noopener noreferrer" target="_blank">Code source (AGPL-3.0)</a>
+      · <span id="app-version" class="muted"></span>
+    </footer>
+  </body>
+</html>

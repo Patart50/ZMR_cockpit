@@ -1,0 +1,23 @@
+# Configuration locale : adresse de paiement, pools. Jamais versionnée.
+config.json
+config.json.tmp
+
+# Mineur téléchargé, sa configuration générée, ses journaux et son PID
+miner/
+miner.new/
+xmrig-zecnero.json
+miner.pid
+logs/
+
+# Historique SQLite
+zmr-cockpit.db
+zmr-cockpit.db-wal
+zmr-cockpit.db-shm
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+.DS_Store

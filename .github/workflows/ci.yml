@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python: "3.13"
+          - os: macos-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install "pytest>=8" "ruff>=0.6"
+      - run: ruff check .
+      - run: pytest -q
+      - name: Aucune dépendance hors bibliothèque standard
+        run: python -I zmr_cockpit.py --version
+
+  soutien:
+    # Adresses de don identiques à celles du dernier tag de commun-crypto
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Dernier tag de commun-crypto
+        run: |
+          tag=$(git ls-remote --tags --sort=-v:refname https://github.com/Patart50/commun-crypto 'v*' \
+                | grep -v '\^{}' | head -1 | sed 's|.*refs/tags/||')
+          test -n "$tag"
+          echo "commun-crypto $tag"
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/Patart50/commun-crypto "$RUNNER_TEMP/commun"
+      - run: pip install "pytest>=8"
+      - run: pytest -q tests/test_soutien.py -rs
+        env:
+          COMMUN_SUPPORT_TS: ${{ runner.temp }}/commun/src/support.ts
