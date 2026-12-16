@@ -39,7 +39,7 @@ POOL_STATS = {
     "pool": {"hashrate": 2500000, "miners": 420, "workers": 800, "totalBlocks": 1234,
              "lastBlockFound": "1797300000000"},
     "network": {"height": 60000, "difficulty": 300000000, "hashrate": 4000000, "reward": 1250000000},
-    "warning": {"networkShare": ""},
+    "warning": {"networkShare": 0.3037},
 }
 
 
@@ -72,9 +72,17 @@ class StubFetch:
         raise zc.MinerError("HTTP 404")
 
 
+class FakeSystem:
+    """Capteurs fixes : 80 % de CPU, 40 % de RAM, 62 °C."""
+
+    def read(self) -> dict:
+        return {"cpu": 80.0, "cores": [95.0, 90.0, 70.0, 65.0, 99.0, 88.0, 60.0, 73.0], "ram": 40.0,
+                "ram_total_gb": 15.6, "temp": 62.0}
+
+
 @pytest.fixture
 def cockpit(tmp_path):
-    c = zc.Cockpit(tmp_path, pool_api=zc.PoolApi(fetch=StubFetch()), cpu=dict(FAKE_CPU))
+    c = zc.Cockpit(tmp_path, pool_api=zc.PoolApi(fetch=StubFetch()), cpu=dict(FAKE_CPU), system=FakeSystem())
     yield c
     c.miner.stop()
 

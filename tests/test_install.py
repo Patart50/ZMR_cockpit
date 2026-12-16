@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import os
 import tarfile
 import zipfile
 
@@ -71,7 +72,8 @@ def test_linux_install(tmp_path):
     assert done["sha256"] == hashlib.sha256(archive).hexdigest()
     assert op.urls[0] == zc.DOWNLOAD_BASE + "SHA256SUMS"
     assert all(u.startswith("https://downloads.zecnero.org/") for u in op.urls)
-    assert zc.find_miner(tmp_path / "miner").stat().st_mode & 0o111
+    if os.name != "nt":   # pas de bit d'exécution sous Windows
+        assert zc.find_miner(tmp_path / "miner").stat().st_mode & 0o111
 
 
 def test_windows_zip(tmp_path):

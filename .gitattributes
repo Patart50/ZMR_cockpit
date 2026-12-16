@@ -1,6 +1,5 @@
 # Fichiers tiers copiés tels quels : aucune conversion de fin de ligne (empreinte SHA-256 vérifiée par les tests).
 static/vendor/** -text
-static/fonts/** -text
 # Lanceurs : fins de ligne propres à chaque système.
 *.bat text eol=crlf
 *.sh text eol=lf

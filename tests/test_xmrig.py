@@ -17,7 +17,7 @@ def test_official_pool_entry(tmp_path):
     assert p["algo"] == "rx/zecnero2" and p["user"] == f"{ADDR}.rig1"
     assert doc["cpu"]["rx"] == [-1, -1, -1, -1] and doc["cpu"]["huge-pages"] is True
     assert doc["http"] == {"enabled": True, "host": "127.0.0.1", "port": zc.XMRIG_API_PORT,
-                           "access-token": "jeton", "restricted": True}
+                           "access-token": "jeton", "restricted": False}
     assert doc["randomx"]["wrmsr"] is True and doc["donate-level"] == 0
 
 

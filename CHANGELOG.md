@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 1.1.0 — 2026-12-16
+
+Nouveau design, repris du cockpit Multi-RX.
+
+- Jauge de hashrate en demi-cercle (pic 24 h, barres de la dernière heure), anneaux température / CPU / RAM, puissance estimée, huge pages, uptime, ping.
+- Cartes « Chance de bloc » et « Gains (estimés) », ruban réseau, grille « Énergie & rentabilité » (coût, bilan, seuil de rentabilité, cumuls).
+- Historique par minute en base (hashrate moyen et pic, température, CPU, énergie, gains espérés) : graphiques hashrate et température, gains et cumul, de 1 h à 30 j ; tableau des gains par jour.
+- Tableaux des meilleures difficultés et des paiements, carte du compte pool avec workers, charge par cœur, console en couleurs.
+- Boutons Pause et Reprendre (API du mineur en lecture-écriture, toujours locale et protégée par jeton).
+- Alerte bloc (son, notification) quand la pool compte un nouveau bloc trouvé par votre adresse.
+- Électricité : TDP du processeur et watts hors processeur remplacent la consommation fixe.
+- Pool : la part du réseau détenue par la pool (`warning.networkShare`) est affichée comme une statistique, plus comme un avertissement.
+
 ## 1.0.0 — 2026-12-16
 
 Première version publique.

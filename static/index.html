@@ -1,178 +1,412 @@
-<!doctype html>
-<html lang="fr" data-theme="dark">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="cockpit-token" content="__COCKPIT_TOKEN__" />
-    <meta name="color-scheme" content="light dark" />
-    <title>zmr-cockpit</title>
-    <link rel="icon" href="/static/icone.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/static/zmr.css" />
-    <script src="/static/vendor/qrcode.js"></script>
-    <script type="module" src="/static/app.js"></script>
-  </head>
-  <body>
-    <a class="skip" href="#contenu">Aller au contenu</a>
-    <header class="top panel">
-      <div class="brand">
-        <img src="/static/icone.svg" alt="" width="40" height="40" />
-        <div>
-          <h1>zmr-cockpit <span class="brand-sub">— Minage Zecnero (ZMR) sur processeur</span></h1>
-          <p class="top-meta muted" id="top-meta">Pool officielle, sans nœud à installer.</p>
-        </div>
-      </div>
-      <div class="top-actions">
-        <span id="miner-pill" class="pill pill-wait" role="status">Connexion…</span>
-        <button id="btn-start" class="btn btn-primary" type="button">▶ Démarrer</button>
-        <button id="btn-stop" class="btn hidden" type="button">■ Arrêter</button>
-        <button id="btn-optimize" class="btn" type="button">⚡ Optimiser le CPU</button>
-        <button id="btn-settings" class="btn" type="button">⚙ Paramètres</button>
-        <button id="btn-quit" class="btn btn-quiet btn-small" type="button" title="Arrêter le cockpit (le mineur continue)">✕</button>
-      </div>
-    </header>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="cockpit-token" content="__COCKPIT_TOKEN__">
+<title>ZMR Cockpit — Zecnero</title>
+<link rel="icon" href="/static/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/cockpit.css">
+<script src="/static/vendor/qrcode.js"></script>
+<script type="module" src="/static/cockpit.js"></script>
+</head>
+<body>
+<div class="container">
 
-    <main id="contenu">
-      <div id="notices" class="notices"></div>
-
-      <section class="grid">
-        <article class="panel card" aria-labelledby="t-miner">
-          <div class="card-head"><h2 id="t-miner">Mineur</h2><span class="muted" id="miner-sub"></span></div>
-          <div class="gauge-row">
-            <div class="gauge" id="gauge" role="img" aria-label="Hashrate">
-              <svg viewBox="0 0 120 120" aria-hidden="true">
-                <circle cx="60" cy="60" r="50" class="gauge-track" />
-                <circle cx="60" cy="60" r="50" class="gauge-value" id="gauge-arc" />
-              </svg>
-              <div class="gauge-text"><strong id="hr-main">—</strong><span class="muted small">moyenne 60 s</span></div>
-            </div>
-            <dl class="metrics" id="miner-metrics"></dl>
-          </div>
-        </article>
-
-        <article class="panel card" aria-labelledby="t-pool">
-          <div class="card-head"><h2 id="t-pool">Compte sur la pool</h2><span class="muted" id="pool-sub"></span></div>
-          <div id="pool-body"></div>
-        </article>
-
-        <article class="panel card" aria-labelledby="t-eco">
-          <div class="card-head"><h2 id="t-eco">Réseau et gains estimés</h2><span class="muted" id="eco-sub"></span></div>
-          <dl class="metrics" id="eco-metrics"></dl>
-          <p class="muted small" id="eco-note"></p>
-        </article>
-      </section>
-
-      <section class="panel card" aria-labelledby="t-hist">
-        <div class="card-head">
-          <h2 id="t-hist">Historique</h2>
-          <div class="seg" role="group" aria-label="Période" id="periods"></div>
-        </div>
-        <div id="chart"></div>
-      </section>
-
-      <section class="panel card" aria-labelledby="t-log">
-        <details id="log-box">
-          <summary><h2 id="t-log">Journal du mineur</h2></summary>
-          <pre class="log mono" id="log"></pre>
-        </details>
-      </section>
-
-      <section class="panel card about-support" id="soutien" aria-labelledby="t-support" tabindex="-1">
-        <h2 id="t-support">Auteur et soutien</h2>
-        <div id="support-box"></div>
-      </section>
-    </main>
-
-    <dialog id="dlg-settings" aria-labelledby="dlg-settings-title">
-      <form id="form-settings" method="dialog" novalidate>
-        <header class="dlg-head">
-          <h2 id="dlg-settings-title">Paramètres</h2>
-          <button class="btn btn-quiet" type="button" data-close aria-label="Fermer">✕</button>
-        </header>
-        <div class="dlg-body">
-          <h3>Paiement</h3>
-          <label class="field">
-            <span>Adresse de paiement Zecnero (nu1…)</span>
-            <input id="f-address" name="address" autocomplete="off" spellcheck="false" placeholder="nu1…" />
-            <small>Adresse unifiée de votre portefeuille Zecnero. La pool officielle paie à partir de 0,5 ZMR, sur cette adresse.</small>
-          </label>
-          <label class="field">
-            <span>Nom du worker</span>
-            <input id="f-worker" name="worker" maxlength="32" autocomplete="off" />
-            <small>Pour reconnaître ce PC sur la pool. Envoyé à la pool sous la forme adresse.worker.</small>
-          </label>
-
-          <h3>Pools</h3>
-          <p class="muted small">Le mineur utilise la première pool active, puis passe à la suivante si elle ne répond plus.</p>
-          <div id="pools"></div>
-          <div class="actions">
-            <button class="btn btn-small" type="button" id="pool-add">+ Ajouter une pool</button>
-            <button class="btn btn-small" type="button" id="pool-official">Rétablir la pool officielle</button>
-          </div>
-
-          <h3>Processeur</h3>
-          <div class="row2">
-            <label class="field">
-              <span>Threads</span>
-              <input id="f-threads" name="threads" type="number" min="0" max="1024" />
-              <small id="f-threads-hint">0 = nombre conseillé.</small>
-            </label>
-            <label class="field">
-              <span>Priorité (0 à 5)</span>
-              <input id="f-priority" name="priority" type="number" min="0" max="5" />
-              <small>1 = basse : le PC reste utilisable.</small>
-            </label>
-          </div>
-          <label class="check"><input type="checkbox" id="f-hugepages" /> Huge pages (fortement conseillé)</label>
-          <label class="check"><input type="checkbox" id="f-autostart" /> Démarrer le mineur à l'ouverture du cockpit</label>
-
-          <h3>Mineur xmrig-zecnero</h3>
-          <p id="miner-status" class="small"></p>
-          <div class="actions">
-            <button class="btn btn-small" type="button" id="btn-install">Télécharger le mineur officiel</button>
-          </div>
-          <label class="field">
-            <span>Ou chemin d'un mineur déjà installé (facultatif)</span>
-            <input id="f-minerpath" name="miner_path" autocomplete="off" spellcheck="false" placeholder="vide = mineur téléchargé par le cockpit" />
-          </label>
-
-          <h3>Électricité et cours</h3>
-          <div class="row3">
-            <label class="field"><span>Consommation (W)</span><input id="f-watts" type="number" min="0" max="5000" /></label>
-            <label class="field"><span>Prix du kWh (€)</span><input id="f-kwh" inputmode="decimal" /></label>
-            <label class="field"><span>Cours du ZMR (€)</span><input id="f-price" inputmode="decimal" /></label>
-          </div>
-          <small class="muted">Tout reste facultatif : sans cours, les gains s'affichent en ZMR seulement.</small>
-          <p class="error" id="settings-error" role="alert"></p>
-        </div>
-        <footer class="dlg-foot">
-          <button class="btn" type="button" data-close>Annuler</button>
-          <button class="btn btn-primary" type="submit">Enregistrer</button>
-        </footer>
-      </form>
-    </dialog>
-
-    <dialog id="dlg-optimize" aria-labelledby="dlg-optimize-title">
+  <!-- En-tête -->
+  <header class="card header-top">
+    <div class="brand">
+      <div class="coin-badge" id="coin-logo">ZMR</div>
       <div>
-        <header class="dlg-head">
-          <h2 id="dlg-optimize-title">Optimiser le processeur</h2>
-          <button class="btn btn-quiet" type="button" data-close aria-label="Fermer">✕</button>
-        </header>
-        <div class="dlg-body" id="optimize-body"></div>
-        <footer class="dlg-foot">
-          <button class="btn" type="button" data-close>Fermer</button>
-          <button class="btn btn-primary" type="button" id="btn-apply-threads">Appliquer</button>
-        </footer>
+        <div class="brand-title-row">
+          <h1>ZMR Cockpit</h1>
+          <span class="badge badge-muted mono" id="version-badge">v?</span>
+          <span class="badge badge-coin" id="mode-badge">—</span>
+        </div>
+        <div class="header-meta">
+          <span class="badge badge-muted" id="miner-badge"><span class="dot"></span>mineur …</span>
+          <span class="badge badge-muted" id="conn-badge"><span class="dot"></span>pool …</span>
+          <span class="badge badge-muted" id="api-badge"><span class="dot"></span>API XMRig …</span>
+          <span class="badge badge-muted" id="poolapi-badge"><span class="dot"></span>pool.zecnero.org …</span>
+          <span class="mono" id="clock">--:--:--</span>
+        </div>
       </div>
-    </dialog>
+    </div>
+    <div class="controls">
+      <button class="btn btn-green" id="btn-start">▶ Démarrer</button>
+      <button class="btn btn-amber" id="btn-pause">⏸ Pause</button>
+      <button class="btn btn-cyan" id="btn-resume">⟳ Reprendre</button>
+      <button class="btn btn-red" id="btn-stop">■ Arrêter</button>
+      <button class="btn" id="btn-optimize" title="Réglage conseillé pour ce processeur">⚡ Optimiser le CPU</button>
+      <button class="btn btn-coin" id="btn-config" title="Configuration (touche C)">⚙ Configuration</button>
+      <button class="btn" id="btn-test" title="Tester l'alerte bloc">🔔</button>
+      <button class="btn" id="btn-quit" title="Arrêter le cockpit (le mineur continue)">✕</button>
+    </div>
+  </header>
 
-    <div id="toast" class="toast hidden" role="status"></div>
-    <div id="live" class="sr-only" aria-live="polite"></div>
+  <!-- Étapes à faire / avertissements -->
+  <div class="notices" id="notices"></div>
 
-    <footer class="foot">
-      Créé par <a href="https://github.com/Patart50" rel="noopener noreferrer" target="_blank">Arnaud (Patart50)</a>
-      · <a href="#soutien">Soutenir le projet</a>
-      · <a href="https://github.com/Patart50/ZMR_cockpit" rel="noopener noreferrer" target="_blank">Code source (AGPL-3.0)</a>
-      · <span id="app-version" class="muted"></span>
-    </footer>
-  </body>
+  <!-- Alerte bloc trouvé -->
+  <section class="card alert hidden" id="alert">
+    <div>
+      <h2 id="alert-title"></h2>
+      <p id="alert-text"></p>
+    </div>
+    <button class="btn" id="alert-close">Masquer</button>
+  </section>
+
+  <!-- Jauges -->
+  <section class="grid-4">
+    <!-- Hashrate -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-label">Hashrate CPU</span>
+        <span class="badge badge-coin" id="threads-tag">— threads</span>
+      </div>
+      <div class="gauge-wrap">
+        <svg viewBox="0 0 200 115" width="210" height="120">
+          <defs>
+            <linearGradient id="hrGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#00d2ff"/><stop offset="60%" stop-color="#10b981"/><stop offset="100%" stop-color="#f4b728"/>
+            </linearGradient>
+          </defs>
+          <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#162033" stroke-width="14" stroke-linecap="round"/>
+          <path id="hr-arc" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#hrGrad)" stroke-width="14" stroke-linecap="round"
+                stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 0.6s ease;"/>
+          <circle id="hr-peak-mark" cx="0" cy="0" r="3.5" fill="#f8fafc" opacity="0"/>
+        </svg>
+        <div class="gauge-val"><span class="metric-huge mono" id="hr-big">—</span><span class="unit" id="hr-unit">H/s</span></div>
+      </div>
+      <div class="spark" id="spark"></div>
+      <div class="card-foot">
+        <span>Moy. 1 h <strong class="mono" id="hr-avg">—</strong></span>
+        <span>Pic 24 h <strong class="mono" id="hr-peak">—</strong></span>
+      </div>
+      <div class="metric-sub" id="hr-sub">—</div>
+    </div>
+
+    <!-- Système -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-label">Système</span>
+        <span class="badge badge-emerald" id="hp-badge">HP —</span>
+      </div>
+      <div class="rings">
+        <div class="ring-item"><div class="ring-box"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="32" fill="none" stroke="#162033" stroke-width="7"/><circle id="ring-temp" cx="40" cy="40" r="32" fill="none" stroke="#10b981" stroke-width="7" stroke-dasharray="201" stroke-dashoffset="201" stroke-linecap="round" style="transition:0.5s"/></svg><span class="ring-val" id="val-temp">—</span></div>TEMP</div>
+        <div class="ring-item"><div class="ring-box"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="32" fill="none" stroke="#162033" stroke-width="7"/><circle id="ring-cpu" cx="40" cy="40" r="32" fill="none" stroke="#00d2ff" stroke-width="7" stroke-dasharray="201" stroke-dashoffset="201" stroke-linecap="round" style="transition:0.5s"/></svg><span class="ring-val" id="val-cpu">—</span></div>CPU</div>
+        <div class="ring-item"><div class="ring-box"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="32" fill="none" stroke="#162033" stroke-width="7"/><circle id="ring-ram" cx="40" cy="40" r="32" fill="none" stroke="#a855f7" stroke-width="7" stroke-dasharray="201" stroke-dashoffset="201" stroke-linecap="round" style="transition:0.5s"/></svg><span class="ring-val" id="val-ram">—</span></div>RAM</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <span class="metric-big mono" id="pwr-big">— W</span>
+        <span class="metric-sub mono" id="pwr-max">/ — W</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" id="pwr-bar"></div></div>
+      <div class="card-foot" style="margin-top:6px">
+        <span>Uptime <strong class="mono" id="uptime">—</strong></span>
+        <span>Ping <strong class="mono" id="ping">—</strong></span>
+      </div>
+    </div>
+
+    <!-- Chance de bloc -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-label">Chance de bloc</span>
+        <span class="badge badge-cyan" id="share-badge">— du réseau</span>
+      </div>
+      <div class="metric-huge mono" id="p24" style="color:var(--cyan)">—</div>
+      <div class="metric-sub">probabilité que ton PC trouve ≥ 1 bloc (pour la pool) en 24 h</div>
+      <div class="grid-2" style="margin-top:10px">
+        <div class="subcard"><div class="metric-title">Espérance</div><div class="sv" id="exp-block">—</div></div>
+        <div class="subcard"><div class="metric-title">P(7 j) · P(30 j)</div><div class="sv" id="p30">—</div></div>
+        <div class="subcard"><div class="metric-title">Record diff</div><div class="sv" id="best-diff" style="color:var(--emerald)">—</div></div>
+        <div class="subcard"><div class="metric-title">Shares acc / rej</div><div class="sv" id="shares-cnt">—</div></div>
+      </div>
+      <div class="metric-sub" style="margin-top:8px;display:flex;justify-content:space-between"><span>Record vs cible bloc</span><span class="mono" id="diff-pct">—</span></div>
+      <div class="bar-track"><div class="bar-fill coin" id="diff-prog"></div></div>
+    </div>
+
+    <!-- Gains -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-label">Gains (estimés)</span>
+        <span class="badge badge-coin" id="price-badge">cours —</span>
+      </div>
+      <div class="metric-title">Aujourd'hui</div>
+      <div class="metric-huge mono" id="g-today" style="color:var(--coin)">—</div>
+      <div class="metric-sub mono" id="g-today-sub">—</div>
+      <div class="grid-2" style="margin-top:10px">
+        <div class="subcard"><div class="metric-title">Cumul</div><div class="sv" id="g-total">—</div><div class="metric-sub mono" id="g-total-sub">—</div></div>
+        <div class="subcard"><div class="metric-title">Attendu / jour</div><div class="sv" id="g-day">—</div><div class="metric-sub mono" id="g-day-sub">—</div></div>
+        <div class="subcard"><div class="metric-title">Blocs trouvés</div><div class="sv" id="g-blocks">—</div><div class="metric-sub" id="g-blocks-sub">par ton adresse</div></div>
+        <div class="subcard"><div class="metric-title">Solde pool (réel)</div><div class="sv" id="g-real">—</div><div class="metric-sub mono" id="g-real-sub">—</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ruban réseau -->
+  <div class="notify-strip">
+    <div>
+      <span class="badge badge-coin" id="rib-coin">ZMR</span>
+      &nbsp;pool <strong class="mono" id="rib-pool">—</strong>
+      &nbsp;·&nbsp; diff pool <strong class="mono" id="rib-pooldiff">—</strong>
+    </div>
+    <div>
+      hauteur <strong class="mono" id="rib-height">#—</strong>
+      &nbsp;·&nbsp; cible bloc <strong class="mono" id="rib-target">—</strong>
+      &nbsp;·&nbsp; réseau <strong class="mono" id="rib-nethr">—</strong>
+      &nbsp;·&nbsp; récompense <strong class="mono" id="rib-reward">—</strong>
+      &nbsp;·&nbsp; mineurs pool <strong class="mono" id="rib-miners">—</strong>
+    </div>
+    <div id="rib-official" class="hidden" style="flex-basis:100%;font-size:0.72rem">
+      <span class="badge badge-muted">pool.zecnero.org</span>
+      &nbsp;<span id="rib-official-txt">—</span>
+    </div>
+  </div>
+
+  <!-- Énergie & rentabilité -->
+  <section class="card">
+    <div class="card-head">
+      <span class="card-label">Énergie &amp; rentabilité</span>
+      <span class="metric-sub" id="eco-since">—</span>
+    </div>
+    <div class="grid-5">
+      <div class="subcard"><div class="metric-title">Puissance estimée</div><div class="metric-big mono" id="e-w">—</div><div class="metric-sub" id="e-w-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Coût / jour</div><div class="metric-big mono" style="color:var(--amber)" id="e-cost-day">—</div><div class="metric-sub" id="e-cost-day-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Revenu espéré / jour</div><div class="metric-big mono" id="e-rev-day">—</div><div class="metric-sub" id="e-rev-day-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Bilan espéré / jour</div><div class="metric-big mono" id="e-profit-day">—</div><div class="metric-sub" id="e-profit-day-sub">revenu − électricité</div></div>
+      <div class="subcard"><div class="metric-title">Seuil de rentabilité</div><div class="metric-big mono" id="e-break">—</div><div class="metric-sub" id="e-break-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Aujourd'hui (mesuré)</div><div class="metric-big mono" id="e-today">—</div><div class="metric-sub" id="e-today-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Coût cumulé</div><div class="metric-big mono" style="color:var(--amber)" id="e-cost-total">—</div><div class="metric-sub" id="e-cost-total-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Gains estimés cumulés</div><div class="metric-big mono" id="e-gain-total">—</div><div class="metric-sub" id="e-gain-total-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Bilan cumulé</div><div class="metric-big mono" id="e-profit-total">—</div><div class="metric-sub">gains estimés − électricité</div></div>
+      <div class="subcard"><div class="metric-title">Temps de minage</div><div class="metric-big mono" id="e-hours">—</div><div class="metric-sub" id="e-hours-sub">—</div></div>
+    </div>
+    <div class="note">Gains <strong>estimés</strong> = ta part du hashrate réseau × blocs par jour × récompense, moins les frais de la pool et la part fondateur de 3 % : c'est l'espérance mathématique.
+      La pool paie en PPLNS : le versement réel suit cette moyenne à la variance près, et arrive sur ton adresse dès le seuil de paiement atteint.
+      Puissance = TDP × charge CPU + W hors CPU (estimation, pas une mesure à la prise). Cours et électricité se règlent dans ⚙ Configuration.</div>
+  </section>
+
+  <!-- Historique -->
+  <section class="card">
+    <div class="card-head">
+      <span class="card-label">Historique</span>
+      <div class="controls">
+        <div class="segmented" id="period-seg">
+          <button class="seg-btn" data-p="1h">1 h</button>
+          <button class="seg-btn" data-p="6h">6 h</button>
+          <button class="seg-btn active" data-p="24h">24 h</button>
+          <button class="seg-btn" data-p="7d">7 j</button>
+          <button class="seg-btn" data-p="30d">30 j</button>
+        </div>
+      </div>
+    </div>
+    <div class="chart-head">
+      <span>Hashrate &amp; température</span>
+      <span class="legend-row">
+        <span><i class="swatch" style="background:#10b981"></i>hashrate moyen</span>
+        <span><i class="swatch" style="background:rgba(16,185,129,0.25)"></i>pic</span>
+        <span><i class="swatch" style="background:#f7931a"></i>température max (axe droit)</span>
+      </span>
+    </div>
+    <div class="canvas-box"><canvas id="ch-hr"></canvas><div class="chart-tooltip hidden" id="tip-hr"></div></div>
+    <div class="chart-head">
+      <span>Gains estimés <span class="metric-sub" id="gain-chart-total" style="font-weight:600"></span></span>
+      <span class="legend-row">
+        <span><i class="swatch" style="background:var(--coin)"></i>gains par intervalle</span>
+        <span><i class="swatch" style="background:#00d2ff"></i>cumul sur la période (axe droit)</span>
+      </span>
+    </div>
+    <div class="canvas-box"><canvas id="ch-gain"></canvas><div class="chart-tooltip hidden" id="tip-gain"></div></div>
+  </section>
+
+  <!-- Tableaux -->
+  <section class="grid-3">
+    <div class="table-panel">
+      <div class="table-panel-head"><span>Gains estimés par jour</span><span class="badge badge-muted" id="daily-count">—</span></div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Jour</th><th>Minage</th><th>Hashrate</th><th>Gains</th><th>Élec.</th><th>Bilan</th></tr></thead>
+        <tbody id="tb-daily"></tbody>
+      </table></div>
+    </div>
+    <div class="table-panel">
+      <div class="table-panel-head">
+        <span>Meilleures diffs (session)</span>
+        <span class="badge badge-amber" id="diffs-target">cible —</span>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Rang</th><th>Diff</th><th>% cible</th></tr></thead>
+        <tbody id="tb-diffs"></tbody>
+      </table></div>
+    </div>
+    <div class="table-panel">
+      <div class="table-panel-head"><span>Paiements de la pool</span><span class="badge badge-muted" id="pay-count">0</span></div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Date</th><th>Montant</th><th>État</th></tr></thead>
+        <tbody id="tb-pay"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- Pool officielle : vu côté pool -->
+  <section class="card" id="pool-card">
+    <div class="card-head">
+      <span class="card-label" id="pool-title">Pool officielle ZMR — ton compte vu par la pool</span>
+      <span class="metric-sub mono" id="pool-src">—</span>
+    </div>
+    <div class="grid-5" style="margin-bottom:12px">
+      <div class="subcard"><div class="metric-title">Disponible</div><div class="metric-big mono" style="color:var(--coin)" id="pl-due">—</div><div class="metric-sub" id="pl-due-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Payé</div><div class="metric-big mono" id="pl-paid">—</div><div class="metric-sub" id="pl-paid-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Hashrate actuel · 1 h</div><div class="metric-big mono" id="pl-hr" style="font-size:1.02rem;white-space:nowrap">—</div><div class="metric-sub" id="pl-hr-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Immature · en cours d'envoi</div><div class="metric-big mono" id="pl-hr-long" style="font-size:1.02rem;white-space:nowrap">—</div><div class="metric-sub" id="pl-long-sub">—</div></div>
+      <div class="subcard"><div class="metric-title">Workers en ligne</div><div class="metric-big mono" id="pl-workers">—</div><div class="metric-sub" id="pl-shares">—</div></div>
+    </div>
+    <div class="table-panel">
+      <div class="table-scroll"><table>
+        <thead><tr><th>Worker</th><th>État</th><th>Actuel</th><th>1 h</th><th>Dernière share</th><th>Shares 1 h</th></tr></thead>
+        <tbody id="tb-workers"></tbody>
+      </table></div>
+    </div>
+    <div class="note" id="pool-note"></div>
+  </section>
+
+  <section class="grid-2b">
+    <div class="card">
+      <div class="card-head"><span class="card-label">Charge par cœur</span><span class="metric-sub" id="cores-sub">—</span></div>
+      <div class="cores" id="cores-grid"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="card-label">Console</span><span class="metric-sub" id="logs-sub">miner.log</span></div>
+      <div class="console" id="log-box"></div>
+    </div>
+  </section>
+
+  <!-- Auteur et soutien -->
+  <section class="card support-card" id="soutien" tabindex="-1">
+    <div class="card-head"><span class="card-label">Auteur et soutien</span><span class="badge badge-muted">libre · sans pub · sans télémétrie</span></div>
+    <div id="support-box"></div>
+  </section>
+
+  <footer class="foot">
+    Créé par <a href="https://github.com/Patart50" rel="noopener noreferrer" target="_blank">Arnaud (Patart50)</a>
+    · <a href="#soutien">Soutenir le projet</a>
+    · <a href="https://github.com/Patart50/ZMR_cockpit" rel="noopener noreferrer" target="_blank">Code source (AGPL-3.0)</a>
+  </footer>
+</div>
+
+<!-- Popup de configuration -->
+<div id="config-modal" class="modal-backdrop hidden">
+  <div class="modal-box" role="dialog" aria-labelledby="config-title">
+    <div class="modal-head">
+      <h2 id="config-title">⚙ Configuration</h2>
+      <button class="btn" type="button" data-close>✕ Fermer</button>
+    </div>
+
+    <div class="cfg-section">
+      <h3>Paiement</h3>
+      <div class="cfg-grid">
+        <div class="field span2">
+          <label><span>Adresse de paiement Zecnero</span><span>unifiée, commence par nu1…</span></label>
+          <input type="text" class="input-dark" id="cfg-address" placeholder="Colle ton adresse nu1… ici" spellcheck="false" autocomplete="off">
+          <div class="cfg-hint">La pool officielle paie sur cette adresse dès 0,5 ZMR (Orchard uniquement).</div>
+        </div>
+        <div class="field">
+          <label><span>Nom du worker</span><span>pour reconnaître ce PC</span></label>
+          <input type="text" class="input-dark" id="cfg-worker" maxlength="32" autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>Pools — la première active est utilisée, les suivantes servent de secours</h3>
+      <div id="cfg-pools"></div>
+      <div class="controls">
+        <button class="btn btn-sm" type="button" id="pool-add">+ Ajouter une pool</button>
+        <button class="btn btn-sm btn-coin" type="button" id="pool-official">Rétablir la pool officielle</button>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>CPU — redémarre le mineur s'il tourne</h3>
+      <div class="cfg-grid">
+        <div class="field span2">
+          <label><span>Threads CPU</span><strong id="lbl-threads" style="color:var(--coin)">auto</strong></label>
+          <input type="range" id="cfg-threads" min="0" max="16" value="0">
+          <div class="cfg-hint" id="cfg-threads-hint">0 = nombre conseillé pour ce processeur (1 thread par 2 Mo de cache L3).</div>
+        </div>
+        <div class="field">
+          <label><span>Priorité XMRig</span><span>1 = PC fluide</span></label>
+          <select id="cfg-priority" class="input-dark">
+            <option value="0">0 — Très basse</option>
+            <option value="1">1 — Basse (PC fluide)</option>
+            <option value="2">2 — Normale</option>
+            <option value="3">3 — Haute</option>
+            <option value="4">4 — Très haute</option>
+            <option value="5">5 — Maximale</option>
+          </select>
+        </div>
+        <div class="field" style="display:flex;flex-direction:column;gap:8px;justify-content:center">
+          <label class="check"><input type="checkbox" id="cfg-hugepages"> Huge pages (fortement conseillé)</label>
+          <label class="check"><input type="checkbox" id="cfg-autostart"> Démarrer le mineur à l'ouverture du cockpit</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>Mineur officiel xmrig-zecnero</h3>
+      <div class="cfg-grid">
+        <div class="field span2">
+          <div class="cfg-ro" id="cfg-miner-status">—</div>
+          <div class="controls" style="margin-top:8px"><button class="btn btn-sm btn-cyan" type="button" id="btn-install">Télécharger le mineur officiel</button></div>
+        </div>
+        <div class="field span2">
+          <label><span>Ou chemin d'un mineur déjà installé</span><span>facultatif</span></label>
+          <input type="text" class="input-dark" id="cfg-minerpath" placeholder="vide = mineur téléchargé par le cockpit" spellcheck="false" autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>Gains et énergie</h3>
+      <div class="cfg-grid three">
+        <div class="field"><label><span>Cours ZMR (€)</span><span>0 = inconnu</span></label><input type="number" class="input-dark" id="cfg-price" min="0" step="any"></div>
+        <div class="field"><label><span>TDP CPU (W)</span></label><input type="number" class="input-dark" id="cfg-tdp" min="0" step="1"></div>
+        <div class="field"><label><span>W hors CPU</span></label><input type="number" class="input-dark" id="cfg-fixed" min="0" step="1" title="Carte mère, RAM, disques, pertes alim…"></div>
+        <div class="field"><label><span>Prix électricité (€/kWh)</span></label><input type="number" class="input-dark" id="cfg-kwh" min="0" step="0.0001"></div>
+      </div>
+      <div class="cfg-hint">Cours à 0 : les gains restent affichés en ZMR. TDP = puissance du processeur à pleine charge (fiche du fabricant, 28 W pour un i5-1135G7).</div>
+    </div>
+
+    <div class="cfg-error" id="cfg-error" role="alert"></div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-close>Annuler</button>
+      <button class="btn btn-coin" type="button" id="cfg-save">Sauvegarder &amp; appliquer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Popup d'optimisation -->
+<div id="opt-modal" class="modal-backdrop hidden">
+  <div class="modal-box" role="dialog" aria-labelledby="opt-title">
+    <div class="modal-head">
+      <h2 id="opt-title">⚡ Optimiser le processeur</h2>
+      <button class="btn" type="button" data-close>✕ Fermer</button>
+    </div>
+    <div id="opt-body"></div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-close>Fermer</button>
+      <button class="btn btn-coin" type="button" id="opt-apply">Appliquer</button>
+    </div>
+  </div>
+</div>
+
+<div id="ctx-menu">
+  <div data-ctx="config">⚙ Configuration…</div>
+  <div data-ctx="copy">Copier la sélection</div>
+  <div data-ctx="refresh">Actualiser</div>
+  <div data-ctx="pause">Pause mineur</div>
+  <div data-ctx="resume">Reprendre mineur</div>
+</div>
+<div class="toast hidden" id="toast" role="status"></div>
+</body>
 </html>
