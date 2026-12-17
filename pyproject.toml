@@ -1,6 +1,6 @@
 [project]
 name = "zmr-cockpit"
-version = "1.2.0"
+version = "1.2.1"
 description = "Cockpit local de minage Zecnero (ZMR) sur processeur : pool officielle, sans nœud"
 readme = "README.md"
 license = "AGPL-3.0-only"

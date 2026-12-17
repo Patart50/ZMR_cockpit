@@ -43,3 +43,12 @@ def test_parse_summary():
     assert s["hugepages_pct"] == 50 and s["accepted"] == 3 and s["rejected"] == 1
     assert s["best"] == [10] and s["threads"] == 2 and s["msr"] == "intel"
     assert zc.parse_summary(None) is None
+
+
+def test_parse_summary_real_xmrig_cpu_block():
+    """XMRig 6 : cpu.threads est un entier (threads logiques). Avant 1.2.1 : « object of type 'int' has no len() »."""
+    s = zc.parse_summary({"hashrate": {"total": [2100.5, 2050.0, None], "highest": 2200.0},
+                          "cpu": {"brand": "AMD Ryzen 5 5600X", "cores": 6, "threads": 12, "msr": "ryzen_19h"},
+                          "hugepages": [1174, 1174], "results": {"best": 12345}, "connection": "x"})
+    assert s["threads"] is None and s["hr10s"] == 2100.5 and s["msr"] == "ryzen_19h"
+    assert s["best"] == [] and s["accepted"] == 0 and s["hugepages_pct"] == 100

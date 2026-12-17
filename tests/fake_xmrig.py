@@ -24,7 +24,7 @@ SUMMARY = {
                 "best": [90000, 50000, 0]},
     "connection": {"pool": cfg["pools"][0]["url"], "tls": "TLSv1.3", "uptime": 110, "ping": 35, "failures": 0,
                    "accepted": 12, "rejected": 0, "diff": 5000, "algo": cfg["pools"][0]["algo"]},
-    "cpu": {"brand": "Fake CPU", "msr": "none", "threads": [[0], [1], [2], [3]]},
+    "cpu": {"brand": "Fake CPU", "msr": "none", "cores": 4, "threads": 8},   # comme XMRig 6 : un entier
 }
 
 
