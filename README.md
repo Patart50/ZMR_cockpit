@@ -91,7 +91,7 @@ Le bouton **⚡ Optimiser le CPU** fait ces vérifications pour vous. Voici ce q
 ## Limites
 
 - Les **gains estimés** sont une moyenne statistique : votre part du hashrate du réseau, multipliée par le nombre de blocs par jour et la récompense, moins 1 % de frais de pool et 3 % de part fondateur. Les gains réels varient d'un jour à l'autre.
-- **Antivirus** : Windows Defender classe souvent les mineurs comme « applications potentiellement indésirables » et peut supprimer `xmrig-zecnero.exe`. Si c'est le cas, ajoutez le dossier `miner\` aux exclusions.
+- **Antivirus** : Windows Defender classe souvent les mineurs comme « applications potentiellement indésirables » (faux positif connu) et peut bloquer ou supprimer `xmrig-zecnero.exe`. Dans **⚙ Configuration**, le bouton **🛡 Autoriser le dossier du mineur dans Defender** ajoute une exclusion pour ce seul dossier, après votre accord dans l'invite administrateur de Windows ; réinstallez ensuite le mineur. Ne désactivez pas l'antivirus. Détails, méthode manuelle, vérification SHA-256 et cas particuliers (autre antivirus, PC d'entreprise, Smart App Control) : [docs/ANTIVIRUS.md](docs/ANTIVIRUS.md).
 - Le mineur officiel existe pour Linux et Windows en x86_64, et pour macOS. Sur un autre processeur (ARM sous Linux, par exemple), indiquez le chemin d'un mineur compilé vous-même.
 - L'historique n'est enregistré que lorsque le cockpit tourne.
 - La **température** reste « N/A » sous WSL et dans une machine virtuelle : Windows ne la transmet pas. La **puissance** est une estimation à partir du TDP, pas une mesure à la prise.

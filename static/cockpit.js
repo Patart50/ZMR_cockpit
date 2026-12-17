@@ -167,6 +167,7 @@ function renderNotices(s) {
   if (!s.miner.installed && !s.miner.install.busy) add('', `<strong>${s.config.address ? '1.' : '2.'}</strong> Télécharge le mineur officiel xmrig-zecnero (empreinte SHA-256 vérifiée).`, 'Télécharger', install);
   if (s.miner.install.busy) add('info', 'Téléchargement et vérification du mineur…');
   if (s.miner.install.error) add('err', `<strong>Mineur :</strong> ${esc(s.miner.install.error)}`);
+  if (s.miner.vanished && s.miner.windows) add('err', '<strong>Mineur disparu :</strong> Windows Defender l\'a probablement mis en quarantaine (faux positif courant pour les mineurs).', '🛡 Autoriser le dossier', () => openConfig());
   const L = s.miner.live;
   if (L && ok(L.hugepages_pct) && L.hugepages_pct < 100) add('', `<strong>Huge pages :</strong> ${L.hugepages_pct} % seulement, hashrate réduit.`, '⚡ Voir comment les activer', openOptimize);
   if (L && L.paused) add('info', '<strong>Pause :</strong> le mineur est lancé mais ne calcule plus.', '⟳ Reprendre', () => control('resume'));
@@ -671,6 +672,9 @@ function renderMinerStatus(s) {
       + (m.install.error ? ` · ${m.install.error}` : ''));
   $('btn-install').textContent = m.installed ? 'Réinstaller le mineur officiel' : 'Télécharger le mineur officiel';
   $('btn-install').disabled = m.install.busy;
+  $('cfg-antivirus').classList.toggle('hidden', !m.windows);
+  setText('cfg-miner-dir', m.install_dir);
+  $('cfg-antivirus-doc').href = m.antivirus_doc;
 }
 
 async function openConfig(focusId) {
@@ -718,6 +722,16 @@ async function install() {
   fetchState();
 }
 $('btn-install').addEventListener('click', install);
+async function defenderExclusion() {
+  const dir = lastData ? lastData.miner.install_dir : 'miner';
+  if (!window.confirm(`Ajouter ce seul dossier aux exclusions de Windows Defender ?\n\n${dir}\n\nWindows va demander l'autorisation administrateur. L'antivirus reste actif pour tout le reste du PC.`)) return;
+  const b = $('btn-defender');
+  b.disabled = true; toast('Acceptez l\'invite Windows pour continuer…', 8000);
+  try { const out = await api('/api/miner/defender-exclusion', { method: 'POST' }); toast(`✓ ${out.message}`, 8000); } catch (e) { toast(`✕ ${e.message}`, 10000); }
+  b.disabled = false;
+  fetchState();
+}
+$('btn-defender').addEventListener('click', defenderExclusion);
 
 // ---------- Optimisation ----------
 function openOptimize() {
