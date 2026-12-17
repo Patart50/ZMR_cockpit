@@ -359,6 +359,10 @@
           <div class="cfg-ro" id="cfg-miner-status">—</div>
           <div class="controls" style="margin-top:8px"><button class="btn btn-sm btn-cyan" type="button" id="btn-install">Télécharger le mineur officiel</button></div>
         </div>
+        <div class="field span2 hidden" id="cfg-antivirus">
+          <div class="cfg-ro">🛡 <strong>Windows Defender bloque le mineur ?</strong> Les mineurs sont souvent classés « application potentiellement indésirable » : c'est un faux positif courant, le cockpit vérifie déjà l'empreinte SHA-256 du mineur officiel. Ce bouton ajoute une exclusion pour ce seul dossier, <span class="mono" id="cfg-miner-dir">—</span>, après votre accord dans l'invite administrateur de Windows. L'antivirus reste actif partout ailleurs. Ensuite, réinstallez le mineur. <a id="cfg-antivirus-doc" href="#" target="_blank" rel="noopener noreferrer">Explications et méthode manuelle</a></div>
+          <div class="controls" style="margin-top:8px"><button class="btn btn-sm btn-cyan" type="button" id="btn-defender">🛡 Autoriser le dossier du mineur dans Defender</button></div>
+        </div>
         <div class="field span2">
           <label><span>Ou chemin d'un mineur déjà installé</span><span>facultatif</span></label>
           <input type="text" class="input-dark" id="cfg-minerpath" placeholder="vide = mineur téléchargé par le cockpit" spellcheck="false" autocomplete="off">

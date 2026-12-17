@@ -14,6 +14,7 @@ Licence AGPL-3.0. Créé par Arnaud (Patart50) : https://github.com/Patart50
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import http.server
 import io
@@ -40,7 +41,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 # ======================== CONSTANTES ========================
 DEFAULT_HOST = "127.0.0.1"
@@ -81,7 +82,15 @@ MINER_ASSETS = {
 }
 MINER_NAMES = ("xmrig-zecnero", "xmrig-zecnero.exe", "xmrig", "xmrig.exe")
 MAX_DOWNLOAD = 64 * 1024 * 1024
+STAGING_DIR = ".installation"
 XMRIG_API_PORT = 18095
+# Windows : codes renvoyés quand l'antivirus bloque ou a supprimé un fichier (ERROR_VIRUS_INFECTED / _DELETED)
+WIN_VIRUS_ERRORS = (225, 226)
+ANTIVIRUS_DOC = "https://github.com/Patart50/ZMR_cockpit/blob/main/docs/ANTIVIRUS.md"
+ANTIVIRUS_HINT = ("Windows Defender (ou votre antivirus) a sans doute mis le mineur en quarantaine : les mineurs sont "
+                  "classés « application potentiellement indésirable », c'est un faux positif courant. Autorisez le "
+                  "dossier du mineur (bouton « Autoriser le dossier du mineur dans Defender » dans les paramètres), "
+                  f"puis réinstallez-le. Explications : {ANTIVIRUS_DOC}")
 RANDOMX_L3_PER_THREAD = 2 * 1024 * 1024
 HUGEPAGES_BASE = 1168          # dataset (1040) + cache (128) en pages de 2 Mo, plus 1 par thread
 
@@ -505,8 +514,9 @@ def recommend(cpu: dict) -> dict:
                              "pages en mémoire ». Redémarrez ensuite le PC. L'administrateur permet aussi le MSR."})
         tips.append({"level": "info", "title": "Antivirus",
                      "text": "Windows Defender classe souvent les mineurs comme « application potentiellement "
-                             "indésirable » et peut supprimer xmrig-zecnero.exe. Ajoutez le dossier miner\\ aux "
-                             "exclusions si c'est le cas."})
+                             "indésirable » et peut supprimer xmrig-zecnero.exe. Dans les paramètres, le bouton "
+                             "« Autoriser le dossier du mineur dans Defender » ajoute une exclusion pour ce seul "
+                             "dossier (Windows demande votre accord). Voir docs/ANTIVIRUS.md."})
     elif plat == "darwin":
         tips.append({"level": "info", "title": "macOS",
                      "text": "Pas de huge pages ni de MSR sous macOS : le hashrate est plus bas qu'à matériel égal "
@@ -744,7 +754,7 @@ def find_miner(root: Path) -> Path | None:
         return None
     for name in MINER_NAMES:
         for p in sorted(root.rglob(name)):
-            if p.is_file():
+            if p.is_file() and STAGING_DIR not in p.relative_to(root).parts:
                 return p
     return None
 
@@ -768,19 +778,80 @@ def install_miner(dest: Path, platform: str = sys.platform, opener=None) -> dict
     if got != expected:
         raise MinerError(f"Empreinte SHA-256 incorrecte pour {asset} (attendue {expected}, obtenue {got}) : "
                          "fichier rejeté.")
-    tmp = dest.with_name(dest.name + ".new")
+    # Extraction dans un sous-dossier de dest : une exclusion antivirus posée sur dest couvre aussi cette étape.
+    dest.mkdir(parents=True, exist_ok=True)
+    tmp = dest / STAGING_DIR
     shutil.rmtree(tmp, ignore_errors=True)
-    extract_archive(data, asset, tmp)
+    try:
+        extract_archive(data, asset, tmp)
+    except OSError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if key == "win32" and getattr(e, "winerror", None) in WIN_VIRUS_ERRORS:
+            raise MinerError(f"Extraction bloquée par l'antivirus. {ANTIVIRUS_HINT}") from None
+        raise
     binary = find_miner(tmp)
     if not binary:
         shutil.rmtree(tmp, ignore_errors=True)
+        if key == "win32":   # archive vérifiée par SHA-256 : si l'exe manque, l'antivirus l'a retiré
+            raise MinerError(f"xmrig-zecnero.exe a disparu juste après l'extraction. {ANTIVIRUS_HINT}")
         raise MinerError("Mineur absent de l'archive téléchargée.")
-    shutil.rmtree(dest, ignore_errors=True)
-    os.replace(tmp, dest)
+    for child in dest.iterdir():
+        if child.name == STAGING_DIR:
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
+    for child in tmp.iterdir():
+        os.replace(child, dest / child.name)
+    tmp.rmdir()
     binary = find_miner(dest)
-    if binary and key != "win32":
+    if not binary:
+        raise MinerError(f"Mineur introuvable après installation. {ANTIVIRUS_HINT if key == 'win32' else ''}".strip())
+    if key != "win32":
         binary.chmod(0o755)
     return {"path": str(binary), "sha256": got, "release": MINER_RELEASE, "asset": asset}
+
+
+def _ps_quote(text: str) -> str:
+    """Chaîne PowerShell entre apostrophes (PowerShell compte aussi les apostrophes typographiques)."""
+    for q in ("'", "\u2018", "\u2019", "\u201a", "\u201b"):
+        text = text.replace(q, q + q)
+    return "'" + text + "'"
+
+
+def defender_exclusion_command(folder: Path) -> list[str]:
+    """Commande qui ouvre l'invite Windows (UAC) puis ajoute folder, et lui seul, aux exclusions de Defender.
+
+    Code de sortie : 0 ajoutée, 2 invite refusée, 3 Defender a refusé (antivirus tiers, stratégie d'entreprise…)."""
+    inner = ("$ErrorActionPreference = 'Stop'; try { Add-MpPreference -ExclusionPath "
+             f"{_ps_quote(str(folder))}; exit 0 }} catch {{ exit 3 }}")
+    enc = base64.b64encode(inner.encode("utf-16-le")).decode("ascii")
+    outer = ("try { $p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden "
+             f"-ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','{enc}'; exit $p.ExitCode }} "
+             "catch { exit 2 }")
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", outer]
+
+
+def add_defender_exclusion(folder: Path, platform: str = sys.platform, run=subprocess.run) -> str:
+    """Exclusion Defender limitée au dossier du mineur, après accord de l'utilisateur dans l'invite Windows."""
+    if platform != "win32":
+        raise MinerError("L'exclusion Windows Defender ne concerne que Windows.")
+    folder.mkdir(parents=True, exist_ok=True)
+    kwargs: dict[str, Any] = {"capture_output": True, "timeout": 300, "check": False}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW : seule l'invite UAC s'affiche
+    try:
+        code = run(defender_exclusion_command(folder), **kwargs).returncode  # noqa: S603
+    except (OSError, subprocess.SubprocessError) as e:
+        raise MinerError(f"PowerShell introuvable ou bloqué ({e}). Ajoutez l'exclusion à la main : {ANTIVIRUS_DOC}") \
+            from None
+    if code == 0:
+        return f"Dossier {folder} ajouté aux exclusions de Windows Defender. Réinstallez le mineur s'il a disparu."
+    if code == 2:
+        raise MinerError("Invite administrateur refusée ou fermée : aucune exclusion ajoutée.")
+    raise MinerError("Windows Defender a refusé l'exclusion (antivirus tiers actif, ou PC géré par une entreprise). "
+                     f"Voir {ANTIVIRUS_DOC}")
 
 
 # ======================== MINEUR : LANCEMENT ========================
@@ -854,6 +925,13 @@ class Miner:
             return p if p.is_file() else None
         return find_miner(self.install_dir)
 
+    def leftovers(self) -> bool:
+        """Des fichiers du mineur restent (DLL, pilote…) mais plus l'exécutable : signe d'une quarantaine."""
+        try:
+            return self.install_dir.is_dir() and any(p.name != STAGING_DIR for p in self.install_dir.iterdir())
+        except OSError:
+            return False
+
     def _token(self) -> str:
         try:
             return json.loads(self.config_file.read_text(encoding="utf-8"))["http"]["access-token"]
@@ -878,7 +956,10 @@ class Miner:
                 raise MinerError("Renseignez d'abord votre adresse de paiement nu1… dans les paramètres.")
             binary = self.binary(cfg)
             if not binary:
-                raise MinerError("Mineur xmrig-zecnero introuvable : installez-le depuis les paramètres.")
+                msg = "Mineur xmrig-zecnero introuvable : installez-le depuis les paramètres."
+                if sys.platform == "win32" and not cfg.get("miner_path") and self.install_dir.is_dir():
+                    msg += f" S'il était déjà installé : {ANTIVIRUS_HINT}"
+                raise MinerError(msg)
             if self.running():
                 raise MinerError("Le mineur tourne déjà.")
             self.log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -895,6 +976,8 @@ class Miner:
                         [str(binary), "--config", str(self.config_file), "--no-color"],
                         stdout=out, stderr=subprocess.STDOUT, **kwargs)
             except OSError as e:
+                if getattr(e, "winerror", None) in WIN_VIRUS_ERRORS:
+                    raise MinerError(f"Lancement bloqué par l'antivirus. {ANTIVIRUS_HINT}") from None
                 raise MinerError(f"Impossible de lancer {binary} : {e}") from None
             # Une config, un binaire ou une pool refusés font quitter le mineur en quelques secondes.
             for _ in range(8):
@@ -1339,6 +1422,12 @@ class Cockpit:
         threading.Thread(target=work, daemon=True).start()
         return 202, {"message": "Téléchargement du mineur…"}
 
+    def defender_exclusion(self) -> tuple[int, dict]:
+        try:
+            return 200, {"message": add_defender_exclusion(self.miner.install_dir, self.cpu.get("platform", ""))}
+        except MinerError as e:
+            return 400, {"error": str(e)}
+
     def apply_threads(self, data: Any) -> tuple[int, dict]:
         t = (data or {}).get("threads", self.advice["threads"]) if isinstance(data, dict) else self.advice["threads"]
         status, out = self.update_config({"threads": t})
@@ -1418,7 +1507,12 @@ class Cockpit:
             "threads": self.threads(),
             "miner": {"installed": bool(binary), "path": str(binary) if binary else "", "running": running,
                       "release": MINER_RELEASE, "live": live, "install": self.install_state,
-                      "config_file": str(self.miner.config_file), "log_file": str(self.miner.log_file)},
+                      "config_file": str(self.miner.config_file), "log_file": str(self.miner.log_file),
+                      "install_dir": str(self.miner.install_dir),
+                      # installé par le cockpit puis disparu : quarantaine antivirus probable
+                      "vanished": not binary and not cfg.get("miner_path") and (
+                          bool(self.install_state.get("done")) or self.miner.leftovers()),
+                      "windows": self.cpu.get("platform") == "win32", "antivirus_doc": ANTIVIRUS_DOC},
             "pool": {"official": uses_official, "stats": stats, "stats_error": stats_err, "stats_ts": stats_ts,
                      "account": account, "account_error": account_err, "account_ts": account_ts,
                      "worker": cfg.get("worker", "")},
@@ -1575,6 +1669,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ("POST", "/api/miner/pause"): c.pause_miner,
             ("POST", "/api/miner/resume"): lambda: c.pause_miner(resume=True),
             ("POST", "/api/miner/install"): c.install,
+            ("POST", "/api/miner/defender-exclusion"): c.defender_exclusion,
             ("POST", "/api/optimize"): lambda: c.apply_threads(data),
         }
         if (method, path) == ("POST", "/api/shutdown"):

@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 1.2.0 — 2026-12-17
+
+Windows : mineur bloqué par l'antivirus.
+
+- Bouton « 🛡 Autoriser le dossier du mineur dans Defender » dans la configuration : ajoute une exclusion Windows Defender pour le seul dossier `miner\`, après confirmation et accord dans l'invite administrateur (UAC). Rien d'autre n'est modifié.
+- Messages clairs quand l'antivirus bloque le lancement (erreurs Windows 225 et 226), retire `xmrig-zecnero.exe` pendant l'installation, ou l'a mis en quarantaine plus tard (alerte « Mineur disparu » sur le tableau de bord).
+- L'archive est désormais extraite dans un sous-dossier de `miner\` : une exclusion posée sur ce dossier couvre aussi l'installation.
+- Nouvelle page [docs/ANTIVIRUS.md](docs/ANTIVIRUS.md) : pourquoi le faux positif, vérification SHA-256, exclusion manuelle, restauration depuis la quarantaine, cas particuliers.
+
 ## 1.1.0 — 2026-12-16
 
 Nouveau design, repris du cockpit Multi-RX.
