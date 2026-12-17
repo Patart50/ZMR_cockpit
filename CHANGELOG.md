@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.2.1 — 2026-12-17
+
+- Correctif : avec un vrai XMRig lancé, la console affichait « échantillonnage : object of type 'int' has no len() » toutes les 5 secondes, et le hashrate, l'historique et les gains n'étaient pas relevés. XMRig donne le nombre de threads du processeur sous forme d'entier dans `/2/summary` ; le cockpit attendait une liste. La lecture du résumé accepte maintenant les deux et ignore les champs de type inattendu.
+
 ## 1.2.0 — 2026-12-17
 
 Windows : mineur bloqué par l'antivirus.

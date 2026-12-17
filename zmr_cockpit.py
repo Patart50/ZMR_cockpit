@@ -41,7 +41,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 # ======================== CONSTANTES ========================
 DEFAULT_HOST = "127.0.0.1"
@@ -1070,10 +1070,17 @@ def parse_summary(s: dict | None) -> dict | None:
     """Résumé XMRig (/2/summary) réduit à ce qu'affiche la page."""
     if not isinstance(s, dict):
         return None
-    hr = (s.get("hashrate") or {}).get("total") or []
-    res = s.get("results") or {}
-    conn = s.get("connection") or {}
-    cpu = s.get("cpu") or {}
+    def section(key: str) -> dict:
+        v = s.get(key)
+        return v if isinstance(v, dict) else {}
+
+    def as_list(v: Any) -> list:
+        return v if isinstance(v, list) else []
+
+    hr = as_list(section("hashrate").get("total"))
+    res = section("results")
+    conn = section("connection")
+    cpu = section("cpu")
     hp = s.get("hugepages")
     hp_pct = None
     if isinstance(hp, list) and len(hp) == 2 and _num(hp[1]):
@@ -1084,12 +1091,12 @@ def parse_summary(s: dict | None) -> dict | None:
         "hr10s": _num(hr[0]) if len(hr) > 0 else None,
         "hr60s": _num(hr[1]) if len(hr) > 1 else None,
         "hr15m": _num(hr[2]) if len(hr) > 2 else None,
-        "hr_max": _num((s.get("hashrate") or {}).get("highest")),
+        "hr_max": _num(section("hashrate").get("highest")),
         "accepted": int(conn.get("accepted") or res.get("shares_good") or 0),
         "rejected": int(conn.get("rejected") or 0),
         "shares_total": int(res.get("shares_total") or 0),
         "diff": _num(res.get("diff_current") or conn.get("diff")),
-        "best": [int(b) for b in (res.get("best") or []) if _num(b)][:10],
+        "best": [int(b) for b in as_list(res.get("best")) if _num(b)][:10],
         "avg_time": _num(res.get("avg_time_ms") or res.get("avg_time")),
         "pool": str(conn.get("pool") or "")[:200],
         "tls": conn.get("tls"),
@@ -1101,7 +1108,9 @@ def parse_summary(s: dict | None) -> dict | None:
         "version": str(s.get("version") or "")[:40],
         "hugepages_pct": hp_pct,
         "msr": cpu.get("msr"),
-        "threads": len((s.get("cpu") or {}).get("threads") or []) or None,
+        # XMRig donne ici le nombre de threads logiques du processeur (un entier), pas les threads de minage :
+        # seule une liste (anciennes versions) les décrit. Sinon la page affiche le réglage du cockpit.
+        "threads": len(cpu["threads"]) or None if isinstance(cpu.get("threads"), list) else None,
         "cpu_brand": str(cpu.get("brand") or "")[:120],
         "paused": bool(s.get("paused")),
     }
